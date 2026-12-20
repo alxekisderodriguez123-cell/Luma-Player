@@ -6,48 +6,173 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.xanderai.lumaplayer.MainActivity
 import com.xanderai.lumaplayer.R
 import com.xanderai.lumaplayer.playback.LumaMediaService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 class LumaWidgetProvider : AppWidgetProvider() {
+
+    private data class WidgetSnapshot(
+        val title: String,
+        val subtitle: String,
+        val isPlaying: Boolean,
+        val artworkUriString: String?,
+        val mediaUriString: String?
+    )
 
     companion object {
         const val ACTION_PLAY_PAUSE = "com.xanderai.lumaplayer.WIDGET_PLAY_PAUSE"
         const val ACTION_NEXT = "com.xanderai.lumaplayer.WIDGET_NEXT"
         const val ACTION_PREV = "com.xanderai.lumaplayer.WIDGET_PREV"
 
+        private const val PREFS_NAME = "aureo_widget_state"
+        private const val KEY_TITLE = "last_title"
+        private const val KEY_SUBTITLE = "last_subtitle"
+        private const val KEY_ART_URI = "last_art_uri"
+        private const val KEY_MEDIA_URI = "last_media_uri"
+
+        private val latestUpdateToken = AtomicLong(0L)
+        private val renderExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "aureo-widget-renderer").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
+
         fun updateAllWidgets(
             context: Context,
             title: String,
             subtitle: String,
-            isPlaying: Boolean
+            isPlaying: Boolean,
+            artworkUri: Uri? = null,
+            mediaUri: Uri? = null
         ) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, LumaWidgetProvider::class.java))
+            val appContext = context.applicationContext
+            val snapshot = WidgetSnapshot(
+                title = title,
+                subtitle = subtitle,
+                isPlaying = isPlaying,
+                artworkUriString = artworkUri?.toString(),
+                mediaUriString = mediaUri?.toString()
+            )
+            persistSnapshotIfRealTrack(appContext, snapshot)
+
+            val manager = AppWidgetManager.getInstance(appContext)
+            val ids = manager.getAppWidgetIds(ComponentName(appContext, LumaWidgetProvider::class.java))
             if (ids.isEmpty()) return
 
+            val token = latestUpdateToken.incrementAndGet()
+            val artKey = WidgetArtworkRenderer.computeArtworkKey(
+                snapshot.artworkUriString,
+                snapshot.mediaUriString
+            )
+
+            var needsAsyncRender = false
             for (appWidgetId in ids) {
-                val views = buildRemoteViews(context, title, subtitle, isPlaying)
+                val bucket = resolveBucketForWidget(manager, appWidgetId)
+                val cached = WidgetArtworkRenderer.getMemoryCached(artKey, bucket)
+                if (cached == null && artKey != null) {
+                    needsAsyncRender = true
+                }
+                val views = buildRemoteViews(
+                    context = appContext,
+                    bucket = bucket,
+                    snapshot = snapshot,
+                    artwork = cached
+                )
+                manager.updateAppWidget(appWidgetId, views)
+            }
+
+            if (needsAsyncRender) {
+                renderExecutor.execute {
+                    renderAndPushAsync(appContext, ids, snapshot, token)
+                }
+            }
+        }
+
+        private fun renderAndPushAsync(
+            context: Context,
+            widgetIds: IntArray,
+            snapshot: WidgetSnapshot,
+            token: Long
+        ) {
+            val manager = AppWidgetManager.getInstance(context)
+            val renderedByBucket = HashMap<WidgetSizeBucket, WidgetArtworkBundle>(3)
+
+            for (appWidgetId in widgetIds) {
+                if (latestUpdateToken.get() != token) return
+                val bucket = resolveBucketForWidget(manager, appWidgetId)
+                val artwork = renderedByBucket.getOrPut(bucket) {
+                    WidgetArtworkRenderer.loadOrRender(
+                        context = context,
+                        artUriString = snapshot.artworkUriString,
+                        mediaUriString = snapshot.mediaUriString,
+                        bucket = bucket
+                    )
+                }
+                if (latestUpdateToken.get() != token) return
+                val views = buildRemoteViews(
+                    context = context,
+                    bucket = bucket,
+                    snapshot = snapshot,
+                    artwork = artwork
+                )
                 manager.updateAppWidget(appWidgetId, views)
             }
         }
 
+        private fun resolveBucketForWidget(
+            manager: AppWidgetManager,
+            appWidgetId: Int
+        ): WidgetSizeBucket {
+            val options = runCatching { manager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+            val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) ?: 250
+            val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 64) ?: 64
+            return WidgetSizeBucket.resolve(minWidthDp = minW, minHeightDp = minH)
+        }
+
+        private fun layoutForBucket(bucket: WidgetSizeBucket): Int = when (bucket) {
+            WidgetSizeBucket.COMPACT -> R.layout.widget_luma_player
+            WidgetSizeBucket.MEDIUM -> R.layout.widget_aureo_medium
+            WidgetSizeBucket.EXPANDED -> R.layout.widget_aureo_expanded
+        }
+
         private fun buildRemoteViews(
             context: Context,
-            title: String,
-            subtitle: String,
-            isPlaying: Boolean
+            bucket: WidgetSizeBucket,
+            snapshot: WidgetSnapshot,
+            artwork: WidgetArtworkBundle?
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_luma_player)
-            views.setTextViewText(R.id.widget_title, title)
-            views.setTextViewText(R.id.widget_subtitle, subtitle)
+            val views = RemoteViews(context.packageName, layoutForBucket(bucket))
+            views.setTextViewText(R.id.widget_title, snapshot.title)
+            views.setTextViewText(R.id.widget_subtitle, snapshot.subtitle)
             views.setImageViewResource(
                 R.id.widget_play_pause,
-                if (isPlaying) R.drawable.ic_pause_widget else R.drawable.ic_play_widget
+                if (snapshot.isPlaying) R.drawable.ic_pause_widget else R.drawable.ic_play_widget
             )
+
+            val coverBmp = artwork?.coverBitmap?.takeUnless { it.isRecycled }
+            val bgBmp = artwork?.backdropBitmap?.takeUnless { it.isRecycled }
+
+            if (coverBmp != null) {
+                views.setImageViewBitmap(R.id.widget_artwork, coverBmp)
+            } else {
+                views.setImageViewResource(R.id.widget_artwork, R.drawable.widget_artwork_placeholder)
+            }
+
+            if (bgBmp != null) {
+                views.setImageViewBitmap(R.id.widget_bg_art, bgBmp)
+                views.setViewVisibility(R.id.widget_bg_art, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_bg_art, View.GONE)
+            }
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -76,17 +201,82 @@ class LumaWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
+
+        private fun currentSnapshot(context: Context): WidgetSnapshot {
+            val player = LumaMediaService.activePlayer
+            val activeItem = player?.currentMediaItem
+            val meta = activeItem?.mediaMetadata
+            if (activeItem != null && meta != null) {
+                val snap = WidgetSnapshot(
+                    title = meta.title?.toString()?.takeIf { it.isNotBlank() }
+                        ?: context.getString(R.string.no_track_playing),
+                    subtitle = meta.artist?.toString()?.takeIf { it.isNotBlank() }
+                        ?: context.getString(R.string.tap_to_open),
+                    isPlaying = player.isPlaying,
+                    artworkUriString = meta.artworkUri?.toString(),
+                    mediaUriString = activeItem.localConfiguration?.uri?.toString()
+                )
+                persistSnapshotIfRealTrack(context, snap)
+                return snap
+            }
+            // Fallback to persisted snapshot so closing/reopening the app keeps metadata + artwork intact
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val savedTitle = prefs.getString(KEY_TITLE, null)
+            val savedSubtitle = prefs.getString(KEY_SUBTITLE, null)
+            return WidgetSnapshot(
+                title = savedTitle?.takeIf { it.isNotBlank() } ?: context.getString(R.string.no_track_playing),
+                subtitle = savedSubtitle?.takeIf { it.isNotBlank() } ?: context.getString(R.string.tap_to_open),
+                isPlaying = false,
+                artworkUriString = prefs.getString(KEY_ART_URI, null)?.takeIf { it.isNotBlank() },
+                mediaUriString = prefs.getString(KEY_MEDIA_URI, null)?.takeIf { it.isNotBlank() }
+            )
+        }
+
+        private fun persistSnapshotIfRealTrack(context: Context, snapshot: WidgetSnapshot) {
+            val noTrack = context.getString(R.string.no_track_playing)
+            if (snapshot.title.isBlank() || snapshot.title == noTrack) return
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_TITLE, snapshot.title)
+                .putString(KEY_SUBTITLE, snapshot.subtitle)
+                .putString(KEY_ART_URI, snapshot.artworkUriString)
+                .putString(KEY_MEDIA_URI, snapshot.mediaUriString)
+                .apply()
+        }
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val player = LumaMediaService.activePlayer
-        val meta = player?.currentMediaItem?.mediaMetadata
-        updateAllWidgets(
-            context = context,
-            title = meta?.title?.toString() ?: context.getString(R.string.no_track_playing),
-            subtitle = meta?.artist?.toString() ?: context.getString(R.string.tap_to_open),
-            isPlaying = player?.isPlaying == true
-        )
+        val appContext = context.applicationContext
+        val snapshot = currentSnapshot(appContext)
+        val token = latestUpdateToken.incrementAndGet()
+        val pendingResult = goAsync()
+        renderExecutor.execute {
+            try {
+                renderAndPushAsync(appContext, appWidgetIds, snapshot, token)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val appContext = context.applicationContext
+        val snapshot = currentSnapshot(appContext)
+        val token = latestUpdateToken.incrementAndGet()
+        val pendingResult = goAsync()
+        renderExecutor.execute {
+            try {
+                renderAndPushAsync(appContext, intArrayOf(appWidgetId), snapshot, token)
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {

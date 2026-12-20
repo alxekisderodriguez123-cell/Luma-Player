@@ -189,12 +189,15 @@ class LumaMediaService : MediaSessionService() {
     }
 
     private fun notifyWidgetUpdate(player: Player) {
-        val meta = player.currentMediaItem?.mediaMetadata
+        val currentItem = player.currentMediaItem
+        val meta = currentItem?.mediaMetadata
         LumaWidgetProvider.updateAllWidgets(
             context = this,
             title = meta?.title?.toString() ?: getString(R.string.no_track_playing),
             subtitle = meta?.artist?.toString() ?: getString(R.string.tap_to_open),
-            isPlaying = player.isPlaying
+            isPlaying = player.isPlaying,
+            artworkUri = meta?.artworkUri,
+            mediaUri = currentItem?.localConfiguration?.uri
         )
     }
 
