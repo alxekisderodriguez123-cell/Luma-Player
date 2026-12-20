@@ -35,18 +35,22 @@ object ConfigurationProfileStore {
         val list = ArrayList<ConfigurationProfile>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val id = obj.optString("id", "").ifBlank { continue }
-            val name = obj.optString("name", "").ifBlank { continue }
-            val settingsJson = obj.optString("settingsJson", "{}")
-            val eqJson = obj.optString("equalizerJson", "{}")
-            val updatedAt = obj.optLong("updatedAtMs", 0L)
+            val id = obj.optString("id", "").trim()
+            if (id.isBlank()) continue
+            val name = obj.optString("name", "").trim()
+            if (name.isBlank()) continue
+            val rawSettings = obj.optString("settingsJson", "{}")
+            val validSettings = if (runCatching { JSONObject(rawSettings) }.isSuccess) rawSettings else "{}"
+            val rawEq = obj.optString("equalizerJson", "{}")
+            val validEq = if (runCatching { JSONObject(rawEq) }.isSuccess) rawEq else "{}"
+            val updatedAt = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
             list.add(
                 ConfigurationProfile(
                     id = id,
                     name = name,
                     updatedAtMs = updatedAt,
-                    settingsJson = settingsJson,
-                    equalizerJson = eqJson
+                    settingsJson = validSettings,
+                    equalizerJson = validEq
                 )
             )
         }
@@ -54,7 +58,14 @@ object ConfigurationProfileStore {
     }
 
     fun getActiveProfileId(context: Context): String? {
-        return prefs(context).getString(KEY_ACTIVE_PROFILE_ID, null)?.takeIf { it.isNotBlank() }
+        val activeId = prefs(context).getString(KEY_ACTIVE_PROFILE_ID, null)?.takeIf { it.isNotBlank() }
+            ?: return null
+        val exists = loadProfiles(context).any { it.id == activeId }
+        if (!exists) {
+            setActiveProfileId(context, null)
+            return null
+        }
+        return activeId
     }
 
     fun setActiveProfileId(context: Context, profileId: String?) {

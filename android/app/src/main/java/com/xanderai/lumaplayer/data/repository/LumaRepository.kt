@@ -347,7 +347,7 @@ class LumaRepository(
         if (tracks.isEmpty()) return@withContext
         val overrides = database.libraryConfigDao().getOverridesSync().associateBy { it.trackId }
         val deletedIds = HashSet<Long>(tracks.size)
-        tracks.forEach { track ->
+        tracks.distinctBy { it.id }.forEach { track ->
             deletedIds.add(track.id)
             database.favoriteDao().removeFavorite(track.id)
             database.playlistDao().removeTrackFromAllPlaylists(track.id)

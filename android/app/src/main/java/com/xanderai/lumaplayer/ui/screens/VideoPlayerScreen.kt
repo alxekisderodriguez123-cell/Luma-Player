@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -91,10 +92,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -180,6 +181,10 @@ fun VideoPlayerScreen(
             if (activeVideoId > 0L) VideoPlaybackStore.getSubtitleOffsetMs(context, activeVideoId) else 0L
         )
     }
+    var embeddedCueHistory by remember(activeVideoId) {
+        mutableStateOf<List<Pair<Long, String>>>(emptyList())
+    }
+    var lastEmbeddedPosMs by remember(activeVideoId) { mutableLongStateOf(0L) }
     var subtitleError by remember(activeVideoId) { mutableStateOf<String?>(null) }
 
     // Gesture config persisted locally
@@ -225,7 +230,17 @@ fun VideoPlayerScreen(
         textTrackOptions = extractTrackOptions(tracks, C.TRACK_TYPE_TEXT)
     }
 
-    // Listen to Media3 track & playback parameter updates
+    // Clear embedded cue buffer on seeks so delayed captions never get stuck
+    LaunchedEffect(progress.positionMs) {
+        val prev = lastEmbeddedPosMs
+        val now = progress.positionMs
+        if (abs(now - prev) > 2_500L && embeddedCueHistory.isNotEmpty()) {
+            embeddedCueHistory = emptyList()
+        }
+        lastEmbeddedPosMs = now
+    }
+
+    // Listen to Media3 track, cue & playback parameter updates
     DisposableEffect(player, activeVideoId) {
         if (player != null) {
             refreshTracksFromPlayer(player)
@@ -235,6 +250,17 @@ fun VideoPlayerScreen(
                     currentTracksSnapshot = tracks
                     audioTrackOptions = extractTrackOptions(tracks, C.TRACK_TYPE_AUDIO)
                     textTrackOptions = extractTrackOptions(tracks, C.TRACK_TYPE_TEXT)
+                }
+
+                override fun onCues(cueGroup: CueGroup) {
+                    val text = cueGroup.cues
+                        .mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+                        .joinToString("\n")
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val trimmed = embeddedCueHistory
+                        .filter { pos - it.first <= 20_000L }
+                        .takeLast(64)
+                    embeddedCueHistory = trimmed + (pos to text)
                 }
 
                 override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
@@ -250,7 +276,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Load saved external SRT/VTT cues when reopening the same video
+    // Load saved external subtitle cues (.srt, .vtt, .ass, .ssa, .ttml/.xml/.dfxp) via one unified engine
     LaunchedEffect(activeVideoId, savedExternalSub) {
         val sub = savedExternalSub
         if (sub == null) {
@@ -258,28 +284,23 @@ fun VideoPlayerScreen(
             externalSubActive = false
             return@LaunchedEffect
         }
-        if (SubtitleOffsetHelper.isRealtimeCueSupported(sub.displayName)) {
-            val parsed = SubtitleOffsetHelper.loadCuesFromUri(context, sub.uri)
-            if (parsed.isNotEmpty()) {
-                externalCues = parsed
-                externalSubActive = true
-                subtitleError = null
-                // Disable embedded text track so we don't render double subtitles
-                player?.let { p ->
-                    p.trackSelectionParameters = p.trackSelectionParameters
-                        .buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                        .build()
-                }
-            } else {
-                externalCues = emptyList()
-                externalSubActive = false
-                subtitleError = "No se pudo leer el archivo de subtítulos guardado."
+        val parsed = SubtitleOffsetHelper.loadCuesFromUri(context, sub.uri, sub.displayName)
+        if (parsed.isNotEmpty()) {
+            externalCues = parsed
+            externalSubActive = true
+            subtitleError = null
+            // Disable embedded text track so we don't render double subtitles
+            player?.let { p ->
+                p.trackSelectionParameters = p.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
             }
         } else {
             externalCues = emptyList()
             externalSubActive = false
+            subtitleError = "No se pudo leer el archivo de subtítulos guardado."
         }
     }
 
@@ -296,36 +317,6 @@ fun VideoPlayerScreen(
         }
     }
 
-    val attachNonCueSubtitleToPlayer: (SavedExternalSubtitle) -> Unit = { sub ->
-        val p = player
-        val currentItem = p?.currentMediaItem
-        val currentUri = currentItem?.localConfiguration?.uri
-        if (p != null && currentItem != null && currentUri != null) {
-            val pos = p.currentPosition.coerceAtLeast(0L)
-            val wasPlaying = p.isPlaying
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(sub.uri)
-                .setMimeType(sub.mimeType)
-                .setLabel(sub.displayName)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-            val updated = currentItem.buildUpon()
-                .setSubtitleConfigurations(listOf(subConfig))
-                .build()
-            p.setMediaItem(updated, pos)
-            p.prepare()
-            p.playWhenReady = wasPlaying
-            p.trackSelectionParameters = p.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .build()
-            hudInfoText = "Subtítulo cargado: ${sub.displayName}"
-            activeHud = VideoHudType.INFO
-            hudClearToken++
-        } else {
-            subtitleError = "No hay un vídeo activo para adjuntar este formato de subtítulo."
-        }
-    }
-
     val subtitlePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -338,42 +329,35 @@ fun VideoPlayerScreen(
         }
         val displayName = SubtitleOffsetHelper.resolveDisplayName(context, uri)
         val mime = SubtitleOffsetHelper.detectMimeType(displayName)
-        val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        if (ext !in setOf("srt", "vtt", "webvtt", "ass", "ssa", "ttml", "xml", "dfxp")) {
+        if (!SubtitleOffsetHelper.isRealtimeCueSupported(displayName)) {
             subtitleError = "Formato no compatible. Usa archivos .srt, .vtt, .ass, .ssa o .ttml."
             return@rememberLauncherForActivityResult
         }
         val sub = SavedExternalSubtitle(uri = uri, displayName = displayName, mimeType = mime)
-        if (activeVideoId > 0L) {
-            VideoPlaybackStore.saveExternalSubtitle(context, activeVideoId, sub)
-        }
         subtitleError = null
-        if (SubtitleOffsetHelper.isRealtimeCueSupported(displayName)) {
-            scope.launch {
-                val cues = SubtitleOffsetHelper.loadCuesFromUri(context, uri)
-                if (cues.isEmpty()) {
-                    subtitleError = "No se encontraron líneas válidas en «$displayName»."
-                } else {
-                    savedExternalSub = sub
-                    externalCues = cues
-                    externalSubActive = true
-                    player?.let { p ->
-                        p.trackSelectionParameters = p.trackSelectionParameters
-                            .buildUpon()
-                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                            .build()
-                    }
-                    hudInfoText = "Subtítulo: $displayName"
-                    activeHud = VideoHudType.INFO
-                    hudClearToken++
+        scope.launch {
+            val cues = SubtitleOffsetHelper.loadCuesFromUri(context, uri, displayName)
+            if (cues.isEmpty()) {
+                subtitleError = "No se encontraron líneas válidas en «$displayName»."
+            } else {
+                if (activeVideoId > 0L) {
+                    VideoPlaybackStore.saveExternalSubtitle(context, activeVideoId, sub)
                 }
+                savedExternalSub = sub
+                externalCues = cues
+                externalSubActive = true
+                embeddedCueHistory = emptyList()
+                player?.let { p ->
+                    p.trackSelectionParameters = p.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                }
+                hudInfoText = "Subtítulo: $displayName"
+                activeHud = VideoHudType.INFO
+                hudClearToken++
             }
-        } else {
-            savedExternalSub = sub
-            externalCues = emptyList()
-            externalSubActive = false
-            attachNonCueSubtitleToPlayer(sub)
         }
     }
 
@@ -509,6 +493,9 @@ fun VideoPlayerScreen(
 
     val allowGestureLayer = !isInPipMode && activePanel == VideoPanelType.NONE
 
+    val hasEmbeddedSubSelected = !externalSubActive && textTrackOptions.any { it.isSelected }
+    val useDelayedEmbeddedOverlay = hasEmbeddedSubSelected && subtitleOffsetMs > 0L
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -534,18 +521,38 @@ fun VideoPlayerScreen(
                     if (view.resizeMode != targetResizeMode) {
                         view.resizeMode = targetResizeMode
                     }
+                    val targetSubVisibility = if (externalSubActive || useDelayedEmbeddedOverlay) {
+                        View.GONE
+                    } else {
+                        View.VISIBLE
+                    }
+                    if (view.subtitleView?.visibility != targetSubVisibility) {
+                        view.subtitleView?.visibility = targetSubVisibility
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Real-time external subtitle overlay (.srt / .vtt) supporting instant sync offset
-        if (externalSubActive && externalCues.isNotEmpty() && !isInPipMode) {
-            val activeSubText = SubtitleOffsetHelper.findActiveText(
-                cues = externalCues,
-                playbackPositionMs = progress.positionMs,
-                offsetMs = subtitleOffsetMs
-            )
+        // Single unified subtitle overlay: external (.srt/.vtt/.ass/.ssa/.ttml) OR delayed embedded cues
+        if (!isInPipMode) {
+            val activeSubText = when {
+                externalSubActive && externalCues.isNotEmpty() -> {
+                    SubtitleOffsetHelper.findActiveText(
+                        cues = externalCues,
+                        playbackPositionMs = progress.positionMs,
+                        offsetMs = subtitleOffsetMs
+                    )
+                }
+                useDelayedEmbeddedOverlay -> {
+                    val delayedTargetMs = progress.positionMs - subtitleOffsetMs
+                    embeddedCueHistory
+                        .lastOrNull { it.first <= delayedTargetMs }
+                        ?.second
+                        .orEmpty()
+                }
+                else -> ""
+            }
             if (activeSubText.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -1202,7 +1209,7 @@ fun VideoPlayerScreen(
                         Text(err, color = Color(0xFFFF6B6B), fontSize = 12.sp)
                     }
 
-                    // External subtitle sync controls (real-time for SRT / VTT)
+                    // Active external subtitle banner
                     savedExternalSub?.let { ext ->
                         Column(
                             modifier = Modifier
@@ -1226,7 +1233,7 @@ fun VideoPlayerScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (externalSubActive) "Subtítulo externo activo" else "Subtítulo externo adjunto",
+                                        text = if (externalSubActive) "Subtítulo externo activo (${externalCues.size} líneas)" else "Subtítulo externo guardado",
                                         fontSize = 11.sp,
                                         color = Color.Gray
                                     )
@@ -1247,45 +1254,68 @@ fun VideoPlayerScreen(
                                     Icon(Icons.Rounded.Close, contentDescription = "Quitar subtítulo", modifier = Modifier.size(16.dp))
                                 }
                             }
+                        }
+                    }
 
-                            if (externalSubActive) {
+                    // Unified sync controls for external subtitles (-30 s .. +30 s) and embedded tracks (0 .. +15 s)
+                    val embeddedSyncActive = !externalSubActive && textTrackOptions.any { it.isSelected }
+                    if (externalSubActive || embeddedSyncActive) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.accentSecondary.copy(alpha = 0.10f))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val minOffset = if (externalSubActive) -30_000L else 0L
+                            val maxOffset = if (externalSubActive) 30_000L else 15_000L
+                            val shownOffset = subtitleOffsetMs.coerceIn(minOffset, maxOffset)
+                            Text(
+                                text = "Sincronización: ${SubtitleOffsetHelper.formatOffsetLabel(shownOffset)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (embeddedSyncActive) {
                                 Text(
-                                    text = "Sincronización: ${SubtitleOffsetHelper.formatOffsetLabel(subtitleOffsetMs)}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
+                                    text = "Integrados: retraso (+) hasta +15 s. Para adelantar (-), usa un archivo externo.",
+                                    fontSize = 11.sp,
+                                    color = Color.Gray
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            val next = (subtitleOffsetMs - 250L).coerceIn(-30_000L, 30_000L)
-                                            subtitleOffsetMs = next
-                                            if (activeVideoId > 0L) {
-                                                VideoPlaybackStore.saveSubtitleOffsetMs(context, activeVideoId, next)
-                                            }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        val next = (shownOffset - 250L).coerceIn(minOffset, maxOffset)
+                                        subtitleOffsetMs = next
+                                        if (activeVideoId > 0L) {
+                                            VideoPlaybackStore.saveSubtitleOffsetMs(context, activeVideoId, next)
                                         }
-                                    ) { Text("-0.25 s") }
-                                    TextButton(
-                                        onClick = {
-                                            subtitleOffsetMs = 0L
-                                            if (activeVideoId > 0L) {
-                                                VideoPlaybackStore.saveSubtitleOffsetMs(context, activeVideoId, 0L)
-                                            }
+                                    },
+                                    enabled = shownOffset > minOffset
+                                ) { Text("-0.25 s") }
+                                TextButton(
+                                    onClick = {
+                                        subtitleOffsetMs = 0L
+                                        if (activeVideoId > 0L) {
+                                            VideoPlaybackStore.saveSubtitleOffsetMs(context, activeVideoId, 0L)
                                         }
-                                    ) { Text("0 s") }
-                                    TextButton(
-                                        onClick = {
-                                            val next = (subtitleOffsetMs + 250L).coerceIn(-30_000L, 30_000L)
-                                            subtitleOffsetMs = next
-                                            if (activeVideoId > 0L) {
-                                                VideoPlaybackStore.saveSubtitleOffsetMs(context, activeVideoId, next)
-                                            }
+                                    }
+                                ) { Text("0 s") }
+                                TextButton(
+                                    onClick = {
+                                        val next = (shownOffset + 250L).coerceIn(minOffset, maxOffset)
+                                        subtitleOffsetMs = next
+                                        if (activeVideoId > 0L) {
+                                            VideoPlaybackStore.saveSubtitleOffsetMs(context, activeVideoId, next)
                                         }
-                                    ) { Text("+0.25 s") }
-                                }
+                                    },
+                                    enabled = shownOffset < maxOffset
+                                ) { Text("+0.25 s") }
                             }
                         }
                     }
@@ -1334,6 +1364,10 @@ fun VideoPlayerScreen(
                                             ?: return@clickable
                                         haptics.tick()
                                         externalSubActive = false
+                                        embeddedCueHistory = emptyList()
+                                        if (subtitleOffsetMs < 0L) {
+                                            subtitleOffsetMs = 0L
+                                        }
                                         p.trackSelectionParameters = p.trackSelectionParameters
                                             .buildUpon()
                                             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -1481,7 +1515,11 @@ private fun VideoControlChip(
 ) {
     LiquidGlassCard(
         cornerRadius = 14.dp,
-        borderColor = if (highlighted) accentColor.copy(alpha = 0.72f) else null,
+        borderColors = if (highlighted) {
+            listOf(accentColor.copy(alpha = 0.85f), accentColor.copy(alpha = 0.45f))
+        } else {
+            null
+        },
         onClick = onClick
     ) {
         Row(

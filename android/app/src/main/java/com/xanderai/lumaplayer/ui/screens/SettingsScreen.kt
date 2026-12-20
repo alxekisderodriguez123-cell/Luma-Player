@@ -147,6 +147,7 @@ import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.model.YouTubeFallbackSearchMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
+import com.xanderai.lumaplayer.data.repository.DuplicateDeletionGuard
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.ScanSummary
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
@@ -181,6 +182,7 @@ fun SettingsScreen(
     scanSummary: ScanSummary,
     permissionState: MediaPermissionState,
     duplicates: List<DuplicateGroup>,
+    allTracks: List<AudioTrack> = emptyList(),
     excludedPaths: List<String>,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -1352,15 +1354,15 @@ fun SettingsScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         if (isActive) palette.accentSecondary.copy(alpha = 0.16f)
-                                        else palette.glassFill
+                                        else palette.glassSurface
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (isActive) palette.accentSecondary.copy(alpha = 0.55f) else palette.glassStroke,
+                                        color = if (isActive) palette.accentSecondary.copy(alpha = 0.55f) else palette.glassSubtleBorder,
                                         shape = RoundedCornerShape(14.dp)
                                     )
                                     .clickable {
-                                        haptics.click()
+                                        haptics.impact()
                                         onApplyProfile(profile)
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2195,6 +2197,7 @@ fun SettingsScreen(
     if (showDuplicatesDialog) {
         DuplicatesManagerDialog(
             duplicates = duplicates,
+            liveLibrary = allTracks,
             onDismiss = { showDuplicatesDialog = false },
             onConfirmDelete = { tracksToDelete ->
                 showDuplicatesDialog = false
@@ -2670,6 +2673,7 @@ private fun ProfileNameDialog(
 @Composable
 private fun DuplicatesManagerDialog(
     duplicates: List<DuplicateGroup>,
+    liveLibrary: List<AudioTrack> = emptyList(),
     onDismiss: () -> Unit,
     onConfirmDelete: (List<AudioTrack>) -> Unit
 ) {
@@ -2678,20 +2682,27 @@ private fun DuplicatesManagerDialog(
     var selectedIds by remember(duplicates) { mutableStateOf(setOf<Long>()) }
     var showConfirmAlert by remember { mutableStateOf(false) }
 
+    val effectiveLiveTracks = remember(liveLibrary, duplicates) {
+        if (liveLibrary.isNotEmpty()) liveLibrary else duplicates.flatMap { it.tracks }
+    }
     val allTracksById = remember(duplicates) {
         duplicates.flatMap { it.tracks }.associateBy { it.id }
     }
     val selectedTracks = remember(selectedIds, allTracksById) {
         selectedIds.mapNotNull { allTracksById[it] }
     }
-    val totalSelectedBytes = remember(selectedTracks) {
-        selectedTracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    val deletionPlan = remember(duplicates, selectedTracks, effectiveLiveTracks) {
+        DuplicateDeletionGuard.buildSafePlan(
+            groups = duplicates,
+            requestedTracks = selectedTracks,
+            liveLibrary = effectiveLiveTracks
+        )
     }
-    val groupsWithAllSelected = remember(duplicates, selectedIds) {
-        duplicates.count { group ->
-            group.tracks.isNotEmpty() && group.tracks.all { it.id in selectedIds }
-        }
+    val totalSelectedBytes = remember(deletionPlan.tracksToDelete) {
+        deletionPlan.tracksToDelete.sumOf { it.sizeBytes.coerceAtLeast(0L) }
     }
+    val blockedCount = deletionPlan.blockedGroupSignatures.size
+    val mismatchCount = deletionPlan.mismatchedIds.size
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -2739,7 +2750,7 @@ private fun DuplicatesManagerDialog(
                             text = if (duplicates.isEmpty()) {
                                 "Sin grupos detectados"
                             } else {
-                                "${duplicates.size} grupo(s) · selecciona qué copias eliminar"
+                                "${duplicates.size} grupo(s) · se conservará al menos 1 copia por grupo"
                             },
                             color = palette.textSecondary,
                             fontSize = 12.sp
@@ -2778,7 +2789,8 @@ private fun DuplicatesManagerDialog(
                             key = { "dup_group_${it.signature}" }
                         ) { group ->
                             val first = group.tracks.first()
-                            val allInGroupSelected = group.tracks.all { it.id in selectedIds }
+                            val isGroupBlocked = group.signature in deletionPlan.blockedGroupSignatures
+                            val allInGroupSelected = group.tracks.isNotEmpty() && group.tracks.all { it.id in selectedIds }
                             val bestBitrate = group.tracks.maxOfOrNull { it.bitrateKbps } ?: 0
                             val distinctBitrates = group.tracks.map { it.bitrateKbps }.distinct().size > 1
                             val newestMod = group.tracks.maxOfOrNull { it.dateModifiedSec } ?: 0L
@@ -2788,7 +2800,14 @@ private fun DuplicatesManagerDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 cornerRadius = 20.dp,
                                 tier = LumaGlassTier.CARD,
-                                borderColor = if (allInGroupSelected) Color(0xFFFF8A5B).copy(alpha = 0.78f) else null
+                                borderColors = if (isGroupBlocked || allInGroupSelected) {
+                                    listOf(
+                                        Color(0xFFFF6B6B).copy(alpha = 0.90f),
+                                        Color(0xFFFFB27D).copy(alpha = 0.65f)
+                                    )
+                                } else {
+                                    null
+                                }
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -2814,12 +2833,12 @@ private fun DuplicatesManagerDialog(
                                         )
                                     }
 
-                                    if (allInGroupSelected) {
+                                    if (isGroupBlocked || allInGroupSelected) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(Color(0xFFFF8A5B).copy(alpha = 0.16f))
+                                                .background(Color(0xFFFF6B6B).copy(alpha = 0.16f))
                                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2831,7 +2850,7 @@ private fun DuplicatesManagerDialog(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = "Seleccionaste todas las copias de este grupo.",
+                                                text = "Protección activa: debes conservar al menos 1 copia de este grupo.",
                                                 color = palette.textPrimary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium
@@ -2843,6 +2862,8 @@ private fun DuplicatesManagerDialog(
                                         val isChecked = track.id in selectedIds
                                         val isHighestBitrate = distinctBitrates && track.bitrateKbps > 0 && track.bitrateKbps == bestBitrate
                                         val isNewest = distinctDates && track.dateModifiedSec > 0L && track.dateModifiedSec == newestMod
+                                        val statusText = if (isChecked) "Se eliminará" else "Se conservará"
+                                        val statusColor = if (isChecked) Color(0xFFFF7A7A) else Color(0xFF4ADE80)
 
                                         Row(
                                             modifier = Modifier
@@ -2850,11 +2871,11 @@ private fun DuplicatesManagerDialog(
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(
                                                     if (isChecked) Color(0xFFFF6B6B).copy(alpha = 0.13f)
-                                                    else palette.glassFill
+                                                    else palette.glassSurface
                                                 )
                                                 .border(
                                                     width = 1.dp,
-                                                    color = if (isChecked) Color(0xFFFF6B6B).copy(alpha = 0.55f) else palette.glassStroke,
+                                                    color = if (isChecked) Color(0xFFFF6B6B).copy(alpha = 0.55f) else palette.glassSubtleBorder,
                                                     shape = RoundedCornerShape(14.dp)
                                                 )
                                                 .clickable {
@@ -2890,20 +2911,34 @@ private fun DuplicatesManagerDialog(
                                                     .padding(top = 6.dp, end = 6.dp),
                                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
-                                                Text(
-                                                    text = buildString {
-                                                        append(track.title.ifBlank { "Sin título" })
-                                                        if (track.album.isNotBlank()) {
-                                                            append(" · ")
-                                                            append(track.album)
-                                                        }
-                                                    },
-                                                    color = palette.textPrimary,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = buildString {
+                                                            append(track.title.ifBlank { "Sin título" })
+                                                            if (track.album.isNotBlank()) {
+                                                                append(" · ")
+                                                                append(track.album)
+                                                            }
+                                                        },
+                                                        color = palette.textPrimary,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = statusText,
+                                                        color = statusColor,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
                                                 val metaLine = buildString {
                                                     append(formatDuration(track.durationMs))
                                                     append(" · ")
@@ -2964,7 +2999,7 @@ private fun DuplicatesManagerDialog(
                             .background(palette.backgroundBottom.copy(alpha = 0.94f))
                             .border(
                                 width = 0.75.dp,
-                                color = palette.glassStroke
+                                color = palette.glassSubtleBorder
                             )
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
@@ -2975,20 +3010,22 @@ private fun DuplicatesManagerDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (selectedTracks.isEmpty()) {
-                                        "Ningún archivo seleccionado"
-                                    } else {
-                                        "${selectedTracks.size} seleccionado(s)"
+                                    text = when {
+                                        selectedTracks.isEmpty() -> "Ningún archivo seleccionado"
+                                        blockedCount > 0 -> "Selección bloqueada por seguridad"
+                                        mismatchCount > 0 -> "Biblioteca cambió · revisa selección"
+                                        else -> "${deletionPlan.tracksToDelete.size} se eliminarán · ${deletionPlan.tracksToKeep.size} se conservarán"
                                     },
-                                    color = palette.textPrimary,
-                                    fontSize = 14.sp,
+                                    color = if (blockedCount > 0 || mismatchCount > 0) Color(0xFFFFB27D) else palette.textPrimary,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = if (selectedTracks.isEmpty()) {
-                                        "Marca solo las copias que quieras borrar"
-                                    } else {
-                                        "Liberará aprox. ${formatBackupBytes(totalSelectedBytes)}"
+                                    text = when {
+                                        selectedTracks.isEmpty() -> "Marca solo las copias que quieras borrar"
+                                        blockedCount > 0 -> "Deja al menos 1 copia sin marcar en $blockedCount grupo(s)"
+                                        mismatchCount > 0 -> "$mismatchCount archivo(s) no coinciden con la biblioteca actual"
+                                        else -> "Liberará aprox. ${formatBackupBytes(totalSelectedBytes)}"
                                     },
                                     color = palette.textSecondary,
                                     fontSize = 12.sp
@@ -2997,20 +3034,22 @@ private fun DuplicatesManagerDialog(
                             Spacer(modifier = Modifier.width(12.dp))
                             Button(
                                 onClick = {
-                                    haptics.click()
-                                    showConfirmAlert = true
+                                    haptics.impact()
+                                    if (deletionPlan.canExecute) {
+                                        showConfirmAlert = true
+                                    }
                                 },
-                                enabled = selectedTracks.isNotEmpty(),
+                                enabled = deletionPlan.canExecute,
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFFD94A4A),
                                     contentColor = Color.White,
-                                    disabledContainerColor = palette.glassFill,
+                                    disabledContainerColor = palette.glassSurface,
                                     disabledContentColor = palette.textMuted
                                 )
                             ) {
                                 Text(
-                                    text = if (selectedTracks.isEmpty()) "Eliminar" else "Eliminar (${selectedTracks.size})",
+                                    text = if (!deletionPlan.canExecute) "Eliminar" else "Eliminar (${deletionPlan.tracksToDelete.size})",
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
                                 )
@@ -3022,26 +3061,49 @@ private fun DuplicatesManagerDialog(
         }
     }
 
-    if (showConfirmAlert && selectedTracks.isNotEmpty()) {
+    if (showConfirmAlert && deletionPlan.canExecute) {
+        val deletePreview = remember(deletionPlan.tracksToDelete) {
+            deletionPlan.tracksToDelete.take(4).joinToString("\n") { t ->
+                val loc = t.filePath.ifBlank { t.contentUri.lastPathSegment.orEmpty() }
+                "• ${t.title.ifBlank { "Sin título" }} (${loc.substringAfterLast('/')})"
+            }
+        }
+        val keepPreview = remember(deletionPlan.tracksToKeep) {
+            deletionPlan.tracksToKeep.take(4).joinToString("\n") { t ->
+                val loc = t.filePath.ifBlank { t.contentUri.lastPathSegment.orEmpty() }
+                "• ${t.title.ifBlank { "Sin título" }} (${loc.substringAfterLast('/')})"
+            }
+        }
         AlertDialog(
             onDismissRequest = { showConfirmAlert = false },
-            title = { Text("Confirmar eliminación") },
+            title = { Text("Confirmar eliminación segura") },
             text = {
-                Text(
-                    buildString {
-                        append("Se eliminarán definitivamente ${selectedTracks.size} archivo(s) de audio ")
-                        append("(${formatBackupBytes(totalSelectedBytes)}) del dispositivo y se limpiarán sus referencias en playlists, favoritos e historial.")
-                        if (groupsWithAllSelected > 0) {
-                            append("\n\nAviso: en $groupsWithAllSelected grupo(s) seleccionaste todas las copias disponibles.")
-                        }
-                    }
-                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Se eliminarán definitivamente ${deletionPlan.tracksToDelete.size} archivo(s) (${formatBackupBytes(totalSelectedBytes)}) y se limpiarán sus referencias en playlists, favoritos e historial."
+                    )
+                    Text(
+                        text = "Se eliminará:\n$deletePreview" +
+                            if (deletionPlan.tracksToDelete.size > 4) "\n… y ${deletionPlan.tracksToDelete.size - 4} más" else "",
+                        color = Color(0xFFFF7A7A),
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "Se conservará:\n$keepPreview" +
+                            if (deletionPlan.tracksToKeep.size > 4) "\n… y ${deletionPlan.tracksToKeep.size - 4} más" else "",
+                        color = Color(0xFF4ADE80),
+                        fontSize = 12.sp
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showConfirmAlert = false
-                        onConfirmDelete(selectedTracks)
+                        onConfirmDelete(deletionPlan.tracksToDelete)
                     }
                 ) {
                     Text("Eliminar definitivamente", color = Color(0xFFFF6B6B))

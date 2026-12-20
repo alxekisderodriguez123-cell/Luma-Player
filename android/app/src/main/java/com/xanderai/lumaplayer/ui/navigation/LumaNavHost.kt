@@ -86,6 +86,7 @@ import com.xanderai.lumaplayer.data.preferences.ConfigurationProfileStore
 import com.xanderai.lumaplayer.data.repository.BackgroundMediaSaveResult
 import com.xanderai.lumaplayer.data.repository.BatchDeleteOutcome
 import com.xanderai.lumaplayer.data.repository.DeleteMediaOutcome
+import com.xanderai.lumaplayer.data.repository.DuplicateDeletionGuard
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.MediaLibraryNotifier
 import com.xanderai.lumaplayer.data.repository.ScanSummary
@@ -432,8 +433,27 @@ fun LumaNavHost(
 
     val startBatchPermanentDeleteFlow: (List<AudioTrack>) -> Unit = { selectedTracks ->
         if (selectedTracks.isNotEmpty()) {
-            pendingBatchAlreadyDeleted = emptyList()
-            proceedBatchDelete(selectedTracks)
+            val plan = DuplicateDeletionGuard.buildSafePlan(
+                groups = duplicates,
+                requestedTracks = selectedTracks,
+                liveLibrary = tracks
+            )
+            if (!plan.canExecute) {
+                pendingBatchDeleteTracks = emptyList()
+                pendingBatchAlreadyDeleted = emptyList()
+                noticeDialogTitle = "Eliminación bloqueada por seguridad"
+                noticeDialogMessage = when {
+                    plan.blockedGroupSignatures.isNotEmpty() ->
+                        "No se permite eliminar todas las copias de un grupo de duplicados. Conserva al menos 1 archivo por grupo."
+                    plan.mismatchedIds.isNotEmpty() ->
+                        "Algunos archivos seleccionados ya no coinciden con la biblioteca actual. Actualiza la lista e inténtalo de nuevo."
+                    else ->
+                        "No hay copias válidas para eliminar de forma segura."
+                }
+            } else {
+                pendingBatchAlreadyDeleted = emptyList()
+                proceedBatchDelete(plan.tracksToDelete)
+            }
         }
     }
 
@@ -1058,6 +1078,7 @@ fun LumaNavHost(
                             scanSummary = scanSummary,
                             permissionState = permissionState,
                             duplicates = duplicates,
+                            allTracks = tracks,
                             excludedPaths = excludedPaths,
                             onRequestPermission = onRequestPermission,
                             onOpenAppSettings = onOpenAppSettings,
