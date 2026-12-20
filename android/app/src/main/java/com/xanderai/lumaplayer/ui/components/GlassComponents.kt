@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -213,6 +214,13 @@ fun rememberLumaHaptics(): LumaHapticsController {
     }
 }
 
+/**
+ * Integrated optical luminous aura that follows each card/button's real rounded shape.
+ * - API 33+ (Android 13+): Real AGSL RuntimeShader computing an organic exponential SDF light field
+ *   clipped strictly inside the card silhouette with drifting multi-lobe chromatic highlights.
+ * - API 26-32 fallback: Soft multi-stop radial ambient light pools clipped to RoundedCornerShape
+ *   (no rigid rectangular Canvas stroke frames).
+ */
 @Composable
 fun Modifier.lumaRgbGlowBorder(
     enabled: Boolean = true,
@@ -226,232 +234,136 @@ fun Modifier.lumaRgbGlowBorder(
     if (!enabled || alphaMultiplier <= 0.01f) return this
     val effects = LocalLumaEffects.current
     val palette = LocalLumaPalette.current
-    if (!effects.effectiveLighting) return this
+    val glassMode = effects.effectiveGlassMode
+    if (!effects.effectiveLighting || glassMode == LiquidGlassMode.OFF) return this
+
+    val isFull = glassMode == LiquidGlassMode.FULL
+    val isLight = glassMode == LiquidGlassMode.LIGHT
 
     val hasArt = dynamicPalette?.hasArtwork == true
     val rawC0 = if (hasArt) dynamicPalette!!.secondary else palette.accentSecondary
-    val rawC1 = if (hasArt) dynamicPalette!!.primary else Color(0xFF5A9BFF)
-    val rawC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFFA07EE0)
-    val rawC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFE07A94)
+    val rawC1 = if (hasArt) dynamicPalette!!.primary else Color(0xFF4285F4)
+    val rawC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFF9C6BFF)
+    val rawC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFEA4335)
 
-    // Gently temper saturation so light reads as diffused optical luminescence, not a harsh painted outline
-    val temperTarget = if (palette.isDark) Color(0xFFEAF2FF) else Color(0xFFFFFFFF)
+    val temperTarget = if (palette.isDark) Color(0xFFEAF4FF) else Color.White
     val temperRatio = if (palette.isDark) 0.14f else 0.24f
-    val targetC0 = lerp(rawC0, temperTarget, temperRatio)
-    val targetC1 = lerp(rawC1, temperTarget, temperRatio * 0.7f)
-    val targetC2 = lerp(rawC2, temperTarget, temperRatio * 0.85f)
-    val targetC3 = lerp(rawC3, temperTarget, temperRatio * 0.9f)
+    val c0 by animateColorAsState(lerp(rawC0, temperTarget, temperRatio), tween(effects.duration(950)), label = "rgb_c0")
+    val c1 by animateColorAsState(lerp(rawC1, temperTarget, temperRatio * 0.7f), tween(effects.duration(950)), label = "rgb_c1")
+    val c2 by animateColorAsState(lerp(rawC2, temperTarget, temperRatio * 0.85f), tween(effects.duration(950)), label = "rgb_c2")
+    val c3 by animateColorAsState(lerp(rawC3, temperTarget, temperRatio * 0.9f), tween(effects.duration(950)), label = "rgb_c3")
 
-    val c0 by animateColorAsState(targetC0, tween(effects.duration(950)), label = "rgb_c0")
-    val c1 by animateColorAsState(targetC1, tween(effects.duration(950)), label = "rgb_c1")
-    val c2 by animateColorAsState(targetC2, tween(effects.duration(950)), label = "rgb_c2")
-    val c3 by animateColorAsState(targetC3, tween(effects.duration(950)), label = "rgb_c3")
-
-    val shouldSpin = animate && effects.effectiveAnimations && !effects.batterySaverMode
-    val rotationDeg = if (shouldSpin) {
-        val infiniteTransition = rememberInfiniteTransition(label = "luma_rgb_border")
-        val baseCycle = when (effects.motionIntensity) {
-            MotionIntensity.FULL -> 4800f
-            MotionIntensity.BALANCED -> 6200f
-            MotionIntensity.MINIMAL -> 7800f
-        }
-        val cycleMs = (baseCycle / effects.transitionSpeed.coerceIn(0.6f, 1.5f)).toInt().coerceIn(2800, 9500)
+    val shouldAnimate = animate && !isLight && effects.effectiveAnimations && !effects.batterySaverMode
+    val phaseRad = if (shouldAnimate) {
+        val infiniteTransition = rememberInfiniteTransition(label = "luma_card_optical_glow")
+        val baseCycle = if (isFull) 7600f else 11200f
+        val cycleMs = (baseCycle / effects.transitionSpeed.coerceIn(0.6f, 1.5f)).toInt().coerceIn(4600, 15000)
         infiniteTransition.animateFloat(
             initialValue = 0f,
-            targetValue = 360f,
+            targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = cycleMs, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "rgb_angle"
+            label = "card_glow_phase"
         ).value
     } else {
-        32f
+        0.55f
     }
 
-    val motionGain = when (effects.motionIntensity) {
-        MotionIntensity.FULL -> 1f
-        MotionIntensity.BALANCED -> 0.86f
-        MotionIntensity.MINIMAL -> 0.68f
+    val motionGain = when (glassMode) {
+        LiquidGlassMode.FULL -> 1.0f
+        LiquidGlassMode.BALANCED -> 0.72f
+        LiquidGlassMode.LIGHT -> 0.40f
+        LiquidGlassMode.OFF -> 0f
     }
-    val aMul = alphaMultiplier.coerceIn(0f, 1f) * motionGain
-    val ambientAlpha = (if (palette.isDark) 0.055f else 0.042f) * aMul
-    val outerAlpha = (if (palette.isDark) 0.115f else 0.088f) * aMul
-    val nearAlpha = (if (palette.isDark) 0.21f else 0.155f) * aMul
-    val innerBounceAlpha = (if (palette.isDark) 0.135f else 0.09f) * aMul
-    val borderAlpha = (if (palette.isDark) 0.72f else 0.64f) * aMul
-    val specularAlpha = (if (palette.isDark) 0.36f else 0.48f) * aMul
+    val intensity = (alphaMultiplier.coerceIn(0f, 1f) * motionGain * (if (palette.isDark) 0.92f else 0.68f)).coerceIn(0f, 1f)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
-    return this.drawWithCache {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val radiusPx = cornerRadius.toPx()
-        val borderPx = borderWidth.toPx().coerceAtLeast(1.25f)
-        val spreadPx = glowSpread.toPx().coerceAtLeast(4f)
+    val cardGlowShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(LiquidGlassShaderSupport.CARD_OPTICAL_GLOW_AGSL) }.getOrNull()
+        } else null
+    }
 
-        // Smooth 8-stop chromatic ribbon with interpolated bridges so color transitions never band
-        val b01 = lerp(c0, c1, 0.5f)
-        val b12 = lerp(c1, c2, 0.5f)
-        val b23 = lerp(c2, c3, 0.5f)
-        val b30 = lerp(c3, c0, 0.5f)
-        val sweepColors = intArrayOf(
-            c0.toArgb(),
-            b01.toArgb(),
-            c1.toArgb(),
-            b12.toArgb(),
-            c2.toArgb(),
-            b23.toArgb(),
-            c3.toArgb(),
-            b30.toArgb(),
-            c0.toArgb()
-        )
-        val sweepPositions = floatArrayOf(0f, 0.125f, 0.25f, 0.375f, 0.50f, 0.625f, 0.75f, 0.875f, 1f)
-        val sweepShader = AndroidSweepGradient(cx, cy, sweepColors, sweepPositions)
-        val shaderMatrix = AndroidMatrix()
+    return this
+        .clip(shape)
+        .drawWithCache {
+            val w = size.width.coerceAtLeast(1f)
+            val h = size.height.coerceAtLeast(1f)
+            val rPx = cornerRadius.toPx().coerceAtLeast(1f)
+            val falloffPx = glowSpread.toPx().coerceAtLeast(8f) * 1.45f
 
-        val specularShader = AndroidLinearGradient(
-            0f,
-            0f,
-            0f,
-            size.height.coerceAtLeast(1f),
-            intArrayOf(
-                Color.White.copy(alpha = specularAlpha).toArgb(),
-                Color.White.copy(alpha = specularAlpha * 0.18f).toArgb(),
-                Color.Transparent.toArgb(),
-                Color.White.copy(alpha = specularAlpha * 0.24f).toArgb()
-            ),
-            floatArrayOf(0f, 0.28f, 0.62f, 1f),
-            AndroidShader.TileMode.CLAMP
-        )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && cardGlowShader != null) {
+                val brush = ShaderBrush(cardGlowShader)
+                onDrawWithContent {
+                    drawContent()
+                    cardGlowShader.setFloatUniform("uSize", w, h)
+                    cardGlowShader.setFloatUniform("uRadius", rPx)
+                    cardGlowShader.setFloatUniform("uFalloff", falloffPx)
+                    cardGlowShader.setFloatUniform("uPhase", phaseRad)
+                    cardGlowShader.setFloatUniform("uIntensity", intensity)
+                    cardGlowShader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
+                    cardGlowShader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
+                    cardGlowShader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
+                    cardGlowShader.setFloatUniform("uC3", c3.red, c3.green, c3.blue)
+                    drawRect(brush = brush)
+                }
+            } else {
+                // Pre-API 33 fallback: organic overlapping radial light blooms clipped inside the rounded card
+                onDrawWithContent {
+                    drawContent()
+                    val cx = w * 0.5f
+                    val cy = h * 0.5f
+                    val orbitX = w * 0.44f
+                    val orbitY = h * 0.44f
+                    val r0 = maxOf(w, h) * 0.58f
+                    val bloomA = 0.24f * intensity
 
-        val ambientPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = spreadPx * 2.1f
-            alpha = (ambientAlpha * 255).toInt().coerceIn(0, 255)
-            shader = sweepShader
-        }
-        val outerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = spreadPx * 1.22f
-            alpha = (outerAlpha * 255).toInt().coerceIn(0, 255)
-            shader = sweepShader
-        }
-        val nearPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = spreadPx * 0.56f
-            alpha = (nearAlpha * 255).toInt().coerceIn(0, 255)
-            shader = sweepShader
-        }
-        val innerBouncePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = (borderPx * 2.6f).coerceAtLeast(4f)
-            alpha = (innerBounceAlpha * 255).toInt().coerceIn(0, 255)
-            shader = sweepShader
-        }
-        val rimPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = (borderPx * 0.85f).coerceAtLeast(1.1f)
-            alpha = (borderAlpha * 255).toInt().coerceIn(0, 255)
-            shader = sweepShader
-        }
-        val specularPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.STROKE
-            strokeWidth = (borderPx * 0.58f).coerceAtLeast(0.85f)
-            shader = specularShader
-        }
+                    val p0 = Offset(cx + cos(phaseRad) * orbitX, cy + sin(phaseRad) * orbitY)
+                    val p1 = Offset(cx + cos(phaseRad + 1.57f) * orbitX, cy + sin(phaseRad + 1.57f) * orbitY)
+                    val p2 = Offset(cx + cos(phaseRad + 3.14f) * orbitX, cy + sin(phaseRad + 3.14f) * orbitY)
+                    val p3 = Offset(cx + cos(phaseRad + 4.71f) * orbitX, cy + sin(phaseRad + 4.71f) * orbitY)
 
-        val halfStroke = rimPaint.strokeWidth / 2f
-        val innerInset = halfStroke + (borderPx * 0.9f)
-        val ambientOut = borderPx * 0.55f
-        val outerOut = borderPx * 0.2f
-
-        onDrawWithContent {
-            shaderMatrix.setRotate(rotationDeg, cx, cy)
-            sweepShader.setLocalMatrix(shaderMatrix)
-
-            // 1. Outward optical spill radiating away from the glass rim
-            if (spreadPx > 1f) {
-                drawIntoCanvas { canvas ->
-                    val native = canvas.nativeCanvas
-                    native.drawRoundRect(
-                        -ambientOut,
-                        -ambientOut,
-                        size.width + ambientOut,
-                        size.height + ambientOut,
-                        radiusPx + ambientOut,
-                        radiusPx + ambientOut,
-                        ambientPaint
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(c0.copy(alpha = bloomA), Color.Transparent), p0, r0),
+                        radius = r0,
+                        center = p0
                     )
-                    native.drawRoundRect(
-                        -outerOut,
-                        -outerOut,
-                        size.width + outerOut,
-                        size.height + outerOut,
-                        radiusPx + outerOut,
-                        radiusPx + outerOut,
-                        outerPaint
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(c1.copy(alpha = bloomA * 0.9f), Color.Transparent), p1, r0),
+                        radius = r0,
+                        center = p1
                     )
-                    native.drawRoundRect(
-                        0f,
-                        0f,
-                        size.width,
-                        size.height,
-                        radiusPx,
-                        radiusPx,
-                        nearPaint
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(c2.copy(alpha = bloomA * 0.85f), Color.Transparent), p2, r0),
+                        radius = r0,
+                        center = p2
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(c3.copy(alpha = bloomA * 0.8f), Color.Transparent), p3, r0),
+                        radius = r0,
+                        center = p3
                     )
                 }
             }
-
-            // 2. Render actual Liquid Glass surface & content
-            drawContent()
-
-            // 3. Soft internal bounce + luminous chromatic rim + specular glass highlight
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.drawRoundRect(
-                    innerInset,
-                    innerInset,
-                    size.width - innerInset,
-                    size.height - innerInset,
-                    (radiusPx - innerInset).coerceAtLeast(2f),
-                    (radiusPx - innerInset).coerceAtLeast(2f),
-                    innerBouncePaint
-                )
-                native.drawRoundRect(
-                    halfStroke,
-                    halfStroke,
-                    size.width - halfStroke,
-                    size.height - halfStroke,
-                    (radiusPx - halfStroke).coerceAtLeast(2f),
-                    (radiusPx - halfStroke).coerceAtLeast(2f),
-                    rimPaint
-                )
-                native.drawRoundRect(
-                    halfStroke,
-                    halfStroke,
-                    size.width - halfStroke,
-                    size.height - halfStroke,
-                    (radiusPx - halfStroke).coerceAtLeast(2f),
-                    (radiusPx - halfStroke).coerceAtLeast(2f),
-                    specularPaint
-                )
-            }
         }
-    }
 }
 
 /**
- * Soft diffused ambient RGB halo around the outer screen edges, inspired by Google's
- * 4 signature tones (blue, red, yellow, green) gently harmonized with the active song's
- * dominant palette. Purely decorative and non-interactive (passes all touches through).
- * Adapts smoothly to all 4 LiquidGlassMode levels.
+ * Organic ambient RGB perimeter illumination inspired by Google's 4 colors
+ * (blue, red, yellow, green) gently harmonized with the active song's palette.
+ * - API 33+ (Android 13+): Full-screen AGSL RuntimeShader generating a continuous,
+ *   irregularly breathing exponential light field with zero hard/rectangular edges.
+ * - API 26-32 fallback: 6 wide overlapping soft radial light clouds drifting around
+ *   the screen edges (never rigid rectangular strokes).
  */
 @Composable
 fun GoogleRgbEdgeHalo(
     dynamicPalette: DynamicArtworkPalette? = null,
     isPlaying: Boolean = false,
     cornerRadius: Dp = 28.dp,
+    audioEnergy: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val effects = LocalLumaEffects.current
@@ -462,153 +374,130 @@ fun GoogleRgbEdgeHalo(
     val isFull = glassMode == LiquidGlassMode.FULL
     val isLight = glassMode == LiquidGlassMode.LIGHT
 
-    // Google-inspired 4-color core softly harmonized with active song colors
     val gBlue = Color(0xFF4285F4)
     val gRed = Color(0xFFEA4335)
     val gYellow = Color(0xFFFBBC05)
     val gGreen = Color(0xFF34A853)
 
     val hasArt = dynamicPalette?.hasArtwork == true && effects.effectiveDynamicColors
-    val blendRatio = if (hasArt) 0.26f else 0f
-    val targetC0 = if (hasArt) lerp(gBlue, dynamicPalette!!.primary, blendRatio) else gBlue
-    val targetC1 = if (hasArt) lerp(gRed, dynamicPalette!!.complementary, blendRatio) else gRed
-    val targetC2 = if (hasArt) lerp(gYellow, dynamicPalette!!.accent, blendRatio * 0.85f) else gYellow
-    val targetC3 = if (hasArt) lerp(gGreen, dynamicPalette!!.secondary, blendRatio) else gGreen
-
-    val c0 by animateColorAsState(targetC0, tween(effects.duration(1200)), label = "edge_rgb_0")
-    val c1 by animateColorAsState(targetC1, tween(effects.duration(1200)), label = "edge_rgb_1")
-    val c2 by animateColorAsState(targetC2, tween(effects.duration(1200)), label = "edge_rgb_2")
-    val c3 by animateColorAsState(targetC3, tween(effects.duration(1200)), label = "edge_rgb_3")
+    val blendRatio = if (hasArt) 0.24f else 0f
+    val c0 by animateColorAsState(
+        if (hasArt) lerp(gBlue, dynamicPalette!!.primary, blendRatio) else gBlue,
+        tween(effects.duration(1300)),
+        label = "edge_rgb_0"
+    )
+    val c1 by animateColorAsState(
+        if (hasArt) lerp(gRed, dynamicPalette!!.complementary, blendRatio) else gRed,
+        tween(effects.duration(1300)),
+        label = "edge_rgb_1"
+    )
+    val c2 by animateColorAsState(
+        if (hasArt) lerp(gYellow, dynamicPalette!!.accent, blendRatio * 0.8f) else gYellow,
+        tween(effects.duration(1300)),
+        label = "edge_rgb_2"
+    )
+    val c3 by animateColorAsState(
+        if (hasArt) lerp(gGreen, dynamicPalette!!.secondary, blendRatio) else gGreen,
+        tween(effects.duration(1300)),
+        label = "edge_rgb_3"
+    )
 
     val shouldAnimate = !isLight && effects.effectiveAnimations && !effects.batterySaverMode
-    val rotationDeg = if (shouldAnimate) {
-        val infiniteTransition = rememberInfiniteTransition(label = "google_edge_halo")
-        val baseCycle = if (isFull) 11500f else 17000f
-        val playingFactor = if (isPlaying) 0.88f else 1.15f
+    val phaseRad = if (shouldAnimate) {
+        val infiniteTransition = rememberInfiniteTransition(label = "google_edge_halo_agsl")
+        val baseCycle = if (isFull) 11000f else 16500f
+        val playingFactor = if (isPlaying) 0.86f else 1.18f
         val cycleMs = ((baseCycle * playingFactor) / effects.transitionSpeed.coerceIn(0.6f, 1.5f))
-            .toInt().coerceIn(7500, 22000)
+            .toInt().coerceIn(7000, 22000)
         infiniteTransition.animateFloat(
             initialValue = 0f,
-            targetValue = 360f,
+            targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = cycleMs, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "edge_halo_angle"
+            label = "edge_halo_phase"
         ).value
     } else {
-        28f
+        0.42f
     }
 
-    val breatheAlpha = if (shouldAnimate && isFull) {
-        val infiniteTransition = rememberInfiniteTransition(label = "google_edge_breathe")
-        infiniteTransition.animateFloat(
-            initialValue = 0.82f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4200, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "edge_halo_breathe"
-        ).value
-    } else {
-        0.9f
-    }
+    val smoothAudioPulse by animateFloatAsState(
+        targetValue = if (isPlaying) audioEnergy.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "edge_audio_pulse"
+    )
 
     val modeGain = when (glassMode) {
-        LiquidGlassMode.FULL -> if (isPlaying) 1.0f else 0.78f
-        LiquidGlassMode.BALANCED -> if (isPlaying) 0.68f else 0.52f
-        LiquidGlassMode.LIGHT -> 0.34f
+        LiquidGlassMode.FULL -> if (isPlaying) 0.94f else 0.72f
+        LiquidGlassMode.BALANCED -> if (isPlaying) 0.62f else 0.46f
+        LiquidGlassMode.LIGHT -> 0.28f
         LiquidGlassMode.OFF -> 0f
-    } * breatheAlpha
-    val darkBoost = if (palette.isDark) 1.0f else 0.72f
-    val alphaScale = (modeGain * darkBoost).coerceIn(0f, 1f)
+    }
+    val audioBoost = if (isFull) smoothAudioPulse * 0.22f else 0f
+    val intensity = ((modeGain + audioBoost) * (if (palette.isDark) 1.0f else 0.68f)).coerceIn(0f, 1.15f)
+
+    val haloShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(LiquidGlassShaderSupport.AMBIENT_EDGE_HALO_AGSL) }.getOrNull()
+        } else null
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val rPx = cornerRadius.toPx()
+                val w = size.width.coerceAtLeast(1f)
+                val h = size.height.coerceAtLeast(1f)
+                val rPx = cornerRadius.toPx().coerceAtLeast(8f)
+                val reachPx = if (isFull) 110.dp.toPx() else if (isLight) 42.dp.toPx() else 74.dp.toPx()
 
-                // 8 smooth interpolated stops so all 4 tones melt seamlessly with no rigid stripes
-                val b01 = lerp(c0, c1, 0.5f)
-                val b12 = lerp(c1, c2, 0.5f)
-                val b23 = lerp(c2, c3, 0.5f)
-                val b30 = lerp(c3, c0, 0.5f)
-                val colors = intArrayOf(
-                    c0.toArgb(), b01.toArgb(),
-                    c1.toArgb(), b12.toArgb(),
-                    c2.toArgb(), b23.toArgb(),
-                    c3.toArgb(), b30.toArgb(),
-                    c0.toArgb()
-                )
-                val positions = floatArrayOf(0f, 0.125f, 0.25f, 0.375f, 0.50f, 0.625f, 0.75f, 0.875f, 1f)
-                val sweep = AndroidSweepGradient(cx, cy, colors, positions)
-                val matrix = AndroidMatrix()
-
-                val wideStroke = if (isFull) 22.dp.toPx() else 14.dp.toPx()
-                val midStroke = if (isFull) 9.dp.toPx() else 6.dp.toPx()
-                val rimStroke = 1.6.dp.toPx()
-
-                val widePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                    style = AndroidPaint.Style.STROKE
-                    strokeWidth = wideStroke
-                    alpha = ((if (isFull) 0.085f else 0.055f) * alphaScale * 255).toInt().coerceIn(0, 255)
-                    shader = sweep
-                }
-                val midPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                    style = AndroidPaint.Style.STROKE
-                    strokeWidth = midStroke
-                    alpha = ((if (isFull) 0.155f else 0.105f) * alphaScale * 255).toInt().coerceIn(0, 255)
-                    shader = sweep
-                }
-                val rimPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                    style = AndroidPaint.Style.STROKE
-                    strokeWidth = rimStroke
-                    alpha = ((if (isFull) 0.42f else 0.28f) * alphaScale * 255).toInt().coerceIn(0, 255)
-                    shader = sweep
-                }
-
-                onDrawWithContent {
-                    drawContent()
-                    matrix.setRotate(rotationDeg, cx, cy)
-                    sweep.setLocalMatrix(matrix)
-                    drawIntoCanvas { canvas ->
-                        val native = canvas.nativeCanvas
-                        if (!isLight) {
-                            val wideInset = wideStroke * 0.22f
-                            native.drawRoundRect(
-                                wideInset,
-                                wideInset,
-                                size.width - wideInset,
-                                size.height - wideInset,
-                                (rPx - wideInset).coerceAtLeast(4f),
-                                (rPx - wideInset).coerceAtLeast(4f),
-                                widePaint
-                            )
-                            val midInset = midStroke * 0.35f
-                            native.drawRoundRect(
-                                midInset,
-                                midInset,
-                                size.width - midInset,
-                                size.height - midInset,
-                                (rPx - midInset).coerceAtLeast(4f),
-                                (rPx - midInset).coerceAtLeast(4f),
-                                midPaint
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && haloShader != null) {
+                    val brush = ShaderBrush(haloShader)
+                    onDrawWithContent {
+                        drawContent()
+                        haloShader.setFloatUniform("uSize", w, h)
+                        haloShader.setFloatUniform("uRadius", rPx)
+                        haloShader.setFloatUniform("uReach", reachPx)
+                        haloShader.setFloatUniform("uPhase", phaseRad)
+                        haloShader.setFloatUniform("uIntensity", intensity)
+                        haloShader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
+                        haloShader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
+                        haloShader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
+                        haloShader.setFloatUniform("uC3", c3.red, c3.green, c3.blue)
+                        drawRect(brush = brush)
+                    }
+                } else {
+                    // Pre-API 33 fallback: 6 wide ultra-soft radial gradient light pools hugging screen edges
+                    onDrawWithContent {
+                        drawContent()
+                        val cloudR = minOf(w, h) * (if (isLight) 0.34f else 0.48f)
+                        val baseAlpha = 0.22f * intensity
+                        val clouds = listOf(
+                            Triple(c0, Offset(w * (0.18f + 0.16f * cos(phaseRad)), h * (0.03f + 0.04f * sin(phaseRad))), 1.0f),
+                            Triple(c1, Offset(w * (0.86f + 0.10f * sin(phaseRad)), h * (0.14f + 0.16f * cos(phaseRad))), 0.92f),
+                            Triple(c2, Offset(w * (0.94f - 0.06f * cos(phaseRad)), h * (0.68f + 0.14f * sin(phaseRad))), 0.88f),
+                            Triple(c3, Offset(w * (0.68f - 0.18f * cos(phaseRad)), h * (0.98f - 0.03f * sin(phaseRad))), 0.95f),
+                            Triple(c0, Offset(w * (0.14f + 0.10f * sin(phaseRad)), h * (0.86f - 0.14f * cos(phaseRad))), 0.86f),
+                            Triple(c1, Offset(w * (0.02f + 0.04f * cos(phaseRad)), h * (0.42f + 0.16f * sin(phaseRad))), 0.80f)
+                        )
+                        clouds.forEach { (col, center, mul) ->
+                            val a = (baseAlpha * mul).coerceIn(0f, 0.34f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to col.copy(alpha = a),
+                                        0.38f to col.copy(alpha = a * 0.46f),
+                                        0.72f to col.copy(alpha = a * 0.12f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = cloudR
+                                ),
+                                center = center,
+                                radius = cloudR
                             )
                         }
-                        val rimInset = rimStroke * 0.55f
-                        native.drawRoundRect(
-                            rimInset,
-                            rimInset,
-                            size.width - rimInset,
-                            size.height - rimInset,
-                            (rPx - rimInset).coerceAtLeast(4f),
-                            (rPx - rimInset).coerceAtLeast(4f),
-                            rimPaint
-                        )
                     }
                 }
             }
@@ -1154,11 +1043,86 @@ private fun AnimatedGifBackground(
  *   blur in FULL mode for authentic iOS-inspired optical depth.
  */
 private object LiquidGlassShaderSupport {
-    private const val REFRACTION_AGSL = """
-        uniform shader content;
+    /**
+     * Full-screen organic ambient RGB edge glow shader (API 33+).
+     * Produces irregular diffused light lobes around all four edges & corners with smooth
+     * exponential decay and continuous 4-color Google harmonic blending — never rigid stripes.
+     */
+    const val AMBIENT_EDGE_HALO_AGSL = """
         uniform float2 uSize;
         uniform float uRadius;
-        uniform float uStrength;
+        uniform float uReach;
+        uniform float uPhase;
+        uniform float uIntensity;
+        uniform float3 uC0;
+        uniform float3 uC1;
+        uniform float3 uC2;
+        uniform float3 uC3;
+
+        float sdRoundBox(float2 p, float2 b, float r) {
+            float2 q = abs(p) - b + float2(r);
+            return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+        }
+
+        half4 main(float2 fragCoord) {
+            float2 halfSize = max(uSize * 0.5, float2(1.0));
+            float2 p = fragCoord - halfSize;
+            float r = clamp(uRadius, 4.0, min(halfSize.x, halfSize.y) * 0.45);
+            float dist = sdRoundBox(p, halfSize, r);
+            // Inside distance from screen edge (>= 0)
+            float edgeDepth = max(-dist, 0.0);
+
+            // Angular coordinate for organic flowing lobes & continuous color mixing
+            float ang = atan(p.y / max(halfSize.y, 1.0), p.x / max(halfSize.x, 1.0));
+
+            // Multi-harmonic organic wave modulation so light pools irregularly along sides & corners
+            float lobeA = 0.5 + 0.5 * sin(ang * 2.0 + uPhase * 1.0);
+            float lobeB = 0.5 + 0.5 * sin(ang * 3.0 - uPhase * 1.0 + 1.15);
+            float lobeC = 0.5 + 0.5 * cos(ang * 5.0 + uPhase * 1.0 - 0.7);
+            float organicReach = uReach * (0.48 + 0.44 * lobeA + 0.28 * lobeB + 0.16 * lobeC);
+
+            // Smooth exponential falloff fading naturally toward interior — zero hard border line
+            float normDepth = edgeDepth / max(organicReach, 1.0);
+            float ambientField = exp(-normDepth * 2.55);
+            float innerBloom = exp(-normDepth * 5.2) * (0.45 + 0.55 * lobeB);
+
+            // Seamless 4-tone harmonic blend (Google blue, red, yellow, green) flowing around perimeter
+            float s0 = 0.5 + 0.5 * cos(ang - uPhase);
+            float s1 = 0.5 + 0.5 * cos(ang - uPhase - 1.5707963);
+            float s2 = 0.5 + 0.5 * cos(ang - uPhase - 3.1415926);
+            float s3 = 0.5 + 0.5 * cos(ang - uPhase - 4.7123890);
+
+            float w0 = pow(max(s0, 0.0), 1.7);
+            float w1 = pow(max(s1, 0.0), 1.7);
+            float w2 = pow(max(s2, 0.0), 1.7);
+            float w3 = pow(max(s3, 0.0), 1.7);
+            float wSum = max(w0 + w1 + w2 + w3, 0.001);
+            float3 col = (uC0 * w0 + uC1 * w1 + uC2 * w2 + uC3 * w3) / wSum;
+
+            // Gentle highlight crest near the outermost millimeter without forming a rigid stroke
+            float softAlpha = (ambientField * 0.24 + innerBloom * 0.22) * uIntensity;
+            softAlpha = clamp(softAlpha, 0.0, 0.48);
+
+            // Slight luminous core shift toward white at peak intensity
+            float3 finalCol = mix(col, float3(1.0), innerBloom * 0.24);
+            return half4(half3(clamp(finalCol * softAlpha, float3(0.0), float3(1.0))), half(softAlpha));
+        }
+    """
+
+    /**
+     * Integrated per-card optical glow shader (API 33+).
+     * Renders diffused light strictly inside each card's real rounded silhouette with zero rectangular frame.
+     */
+    const val CARD_OPTICAL_GLOW_AGSL = """
+        uniform float2 uSize;
+        uniform float uRadius;
+        uniform float uFalloff;
+        uniform float uPhase;
+        uniform float uIntensity;
+        uniform float3 uC0;
+        uniform float3 uC1;
+        uniform float3 uC2;
+        uniform float3 uC3;
 
         float sdRoundBox(float2 p, float2 b, float r) {
             float2 q = abs(p) - b + float2(r);
@@ -1170,15 +1134,68 @@ private object LiquidGlassShaderSupport {
             float2 p = fragCoord - halfSize;
             float r = clamp(uRadius, 1.0, min(halfSize.x, halfSize.y));
             float dist = sdRoundBox(p, halfSize, r);
-            float rimWidth = clamp(r * 1.12, 12.0, 44.0);
+            float depth = max(-dist, 0.0);
+
+            float ang = atan(p.y / max(halfSize.y, 1.0), p.x / max(halfSize.x, 1.0));
+            float lobe = 0.55 + 0.45 * sin(ang * 2.0 - uPhase);
+            float gleam = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 3.2);
+
+            // Soft exponential internal diffusion + ultra-fine specular edge sheen
+            float diffuseIn = exp(-depth / max(uFalloff * (0.65 + 0.5 * lobe), 4.0));
+            float edgeSheen = exp(-depth * 0.42);
+
+            float s0 = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 1.6);
+            float s1 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 1.5707963), 0.0), 1.6);
+            float s2 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 3.1415926), 0.0), 1.6);
+            float s3 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 4.7123890), 0.0), 1.6);
+            float wSum = max(s0 + s1 + s2 + s3, 0.001);
+            float3 col = (uC0 * s0 + uC1 * s1 + uC2 * s2 + uC3 * s3) / wSum;
+
+            float alpha = (diffuseIn * 0.24 * lobe + edgeSheen * (0.28 + 0.24 * gleam)) * uIntensity;
+            alpha = clamp(alpha, 0.0, 0.62);
+            float3 outRgb = mix(col, float3(1.0), edgeSheen * gleam * 0.45);
+            return half4(half3(clamp(outRgb * alpha, float3(0.0), float3(1.0))), half(alpha));
+        }
+    """
+
+    /**
+     * Polished reflective Liquid Glass 3.0 refraction shader (API 33+).
+     * Combines curved meniscus lens distortion of real blurred content behind the glass,
+     * subtle chromatic prism dispersion along the rounded bezel, true physical Fresnel edge
+     * sheen, and a curved internal specular reflection band.
+     */
+    private const val REFRACTION_AGSL = """
+        uniform shader content;
+        uniform float2 uSize;
+        uniform float uRadius;
+        uniform float uStrength;
+        uniform float uSpecularShift;
+
+        float sdRoundBox(float2 p, float2 b, float r) {
+            float2 q = abs(p) - b + float2(r);
+            return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+        }
+
+        half4 main(float2 fragCoord) {
+            float2 halfSize = max(uSize * 0.5, float2(1.0));
+            float2 p = fragCoord - halfSize;
+            float r = clamp(uRadius, 1.0, min(halfSize.x, halfSize.y));
+            float dist = sdRoundBox(p, halfSize, r);
+            float rimWidth = clamp(r * 1.35, 16.0, 56.0);
             float edgeFactor = smoothstep(-rimWidth, 0.0, dist);
             float lensCurve = edgeFactor * edgeFactor;
-            float pLen = length(p);
-            float2 dir = pLen > 0.001 ? (p / pLen) : float2(0.0);
 
-            // Subtle optical refraction + delicate chromatic dispersion strictly along the glass bezel
-            float2 baseOffset = dir * (lensCurve * uStrength);
-            float2 chromaShift = dir * (lensCurve * clamp(uStrength * 0.20, 0.4, 2.0));
+            // Analytic gradient direction of rounded box for physically accurate curved edge refraction
+            float eps = 1.5;
+            float dx = sdRoundBox(p + float2(eps, 0.0), halfSize, r) - sdRoundBox(p - float2(eps, 0.0), halfSize, r);
+            float dy = sdRoundBox(p + float2(0.0, eps), halfSize, r) - sdRoundBox(p - float2(0.0, eps), halfSize, r);
+            float2 grad = float2(dx, dy);
+            float gLen = length(grad);
+            float2 normal = gLen > 0.001 ? (grad / gLen) : float2(0.0);
+
+            // Real curved-lens distortion + chromatic RGB prism dispersion strictly at the meniscus
+            float2 baseOffset = normal * (lensCurve * uStrength);
+            float2 chromaShift = normal * (lensCurve * clamp(uStrength * 0.24, 0.6, 2.8));
 
             float2 posR = clamp(fragCoord - baseOffset - chromaShift, float2(0.0), uSize);
             float2 posG = clamp(fragCoord - baseOffset, float2(0.0), uSize);
@@ -1188,9 +1205,21 @@ private object LiquidGlassShaderSupport {
             half4 cG = content.eval(posG);
             half4 cB = content.eval(posB);
 
-            // Delicate Fresnel edge lift so curved glass borders catch ambient light
-            half fresnel = half(smoothstep(-rimWidth * 0.45, 0.0, dist) * 0.065);
-            half3 rgb = half3(cR.r, cG.g, cB.b) + half3(fresnel);
+            // Physical Fresnel reflection factor: clear optically flat center, glossy reflective rim
+            float fresnel = pow(max(edgeFactor, 0.0), 2.6) * 0.14;
+
+            // Curved polished mirror specular sweep crossing the glass surface diagonally
+            float2 uv = fragCoord / max(uSize, float2(1.0));
+            float diag = (uv.x * 0.65 + uv.y * 0.55) - uSpecularShift;
+            float specBand = exp(-diag * diag * 18.0) * (0.045 + 0.065 * edgeFactor);
+
+            // Subtle upper meniscus caustic catching overhead light
+            float topMeniscus = exp(-max(uv.y, 0.0) * 6.5) * 0.075 * (0.4 + 0.6 * edgeFactor);
+
+            half3 rgb = half3(cR.r, cG.g, cB.b);
+            rgb += half3(half(fresnel + specBand + topMeniscus));
+            // Gentle cool optical glass tint along the deepest curved rim
+            rgb += half3(half(0.0), half(edgeFactor * 0.022), half(edgeFactor * 0.048));
             return half4(clamp(rgb, half3(half(0.0)), half3(half(1.0))), cG.a);
         }
     """
@@ -1200,7 +1229,8 @@ private object LiquidGlassShaderSupport {
         widthPx: Float,
         heightPx: Float,
         radiusPx: Float,
-        enableRefraction: Boolean
+        enableRefraction: Boolean,
+        specularShift: Float = 0.42f
     ): androidx.compose.ui.graphics.RenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || blurPx < 0.75f) return null
         return runCatching {
@@ -1216,7 +1246,8 @@ private object LiquidGlassShaderSupport {
                 val shader = RuntimeShader(REFRACTION_AGSL).apply {
                     setFloatUniform("uSize", widthPx, heightPx)
                     setFloatUniform("uRadius", radiusPx.coerceAtLeast(1f))
-                    setFloatUniform("uStrength", (radiusPx * 0.16f).coerceIn(2.2f, 9.5f))
+                    setFloatUniform("uStrength", (radiusPx * 0.22f).coerceIn(3.0f, 13.0f))
+                    setFloatUniform("uSpecularShift", specularShift)
                 }
                 val refractEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
                 AndroidRenderEffect.createChainEffect(refractEffect, blurEffect).asComposeRenderEffect()
@@ -1367,12 +1398,6 @@ fun LiquidGlassCard(
         }
     }
 
-    val innerBevelAlpha = remember(palette.isDark, effects.effectiveLighting, glassMode) {
-        if (isOff || !effects.effectiveLighting) 0f
-        else if (isFull) (if (palette.isDark) 0.18f else 0.34f)
-        else (if (palette.isDark) 0.08f else 0.18f)
-    }
-
     val shadowElevation = if (!isOff && !isLight && effects.effectiveLighting && tier.shadowDp > 0f) {
         val scale = if (isFull) 1.05f else 0.65f
         (tier.shadowDp * scale * (if (palette.isDark) 0.90f else 0.55f)).dp
@@ -1494,7 +1519,7 @@ fun LiquidGlassCard(
             }
         }
 
-        // Layer 1 & 2 (Middle): Translucent frosted tint veil + Fresnel edge glow + inner bevel + tactile press flash
+        // Layer 1 & 2 (Middle): Polished reflective surface veil + curved diagonal mirror sheen + soft ambient edge light
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1503,40 +1528,36 @@ fun LiquidGlassCard(
                     if (specularBrush != null) {
                         drawRect(brush = specularBrush)
                     }
-                    // Subtle optical Fresnel top specular band catching overhead light
-                    if (!isOff && effects.effectiveLighting && isFull) {
-                        val sheenH = (size.height * 0.36f).coerceIn(14f, 64f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (palette.isDark) 0.11f else 0.26f),
-                                    Color.Transparent
+                    // Reflective diagonal mirror highlight curving softly across polished glass (non-rectangular)
+                    if (!isOff && effects.effectiveLighting) {
+                        val sheenR = maxOf(size.width, size.height) * 0.85f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isFull) (if (palette.isDark) 0.14f else 0.34f) else 0.08f),
+                                    0.45f to Color.White.copy(alpha = if (isFull) (if (palette.isDark) 0.045f else 0.12f) else 0.02f),
+                                    1.0f to Color.Transparent
                                 ),
-                                startY = 0f,
-                                endY = sheenH
+                                center = Offset(size.width * 0.22f, size.height * 0.08f),
+                                radius = sheenR
                             ),
-                            size = Size(size.width, sheenH)
+                            center = Offset(size.width * 0.22f, size.height * 0.08f),
+                            radius = sheenR
                         )
-                    }
-                    if (innerBevelAlpha > 0f) {
-                        val inset = 1.2.dp.toPx()
-                        val innerR = (cornerRadius.toPx() - inset).coerceAtLeast(2f)
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = innerBevelAlpha),
-                                    Color.Transparent,
-                                    Color.Transparent,
-                                    bounceAccent.copy(alpha = innerBevelAlpha * 0.55f)
-                                )
+                        // Subtle reflected chromatic counter-pool from lower-right edge
+                        val counterR = maxOf(size.width, size.height) * 0.65f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to bounceAccent.copy(alpha = if (isFull) (if (palette.isDark) 0.12f else 0.16f) else 0.05f),
+                                    0.55f to bounceAccent.copy(alpha = 0.03f),
+                                    1.0f to Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.88f, size.height * 0.96f),
+                                radius = counterR
                             ),
-                            topLeft = Offset(inset, inset),
-                            size = Size(
-                                (size.width - inset * 2f).coerceAtLeast(0f),
-                                (size.height - inset * 2f).coerceAtLeast(0f)
-                            ),
-                            cornerRadius = CornerRadius(innerR, innerR),
-                            style = Stroke(width = 0.95.dp.toPx())
+                            center = Offset(size.width * 0.88f, size.height * 0.96f),
+                            radius = counterR
                         )
                     }
                     val pGlow = pressGlowState?.value ?: 0f
@@ -1544,8 +1565,8 @@ fun LiquidGlassCard(
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = (if (palette.isDark) 0.18f else 0.32f) * pGlow),
-                                    bounceAccent.copy(alpha = 0.12f * pGlow),
+                                    Color.White.copy(alpha = (if (palette.isDark) 0.20f else 0.36f) * pGlow),
+                                    bounceAccent.copy(alpha = 0.14f * pGlow),
                                     Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.5f, size.height * 0.35f),

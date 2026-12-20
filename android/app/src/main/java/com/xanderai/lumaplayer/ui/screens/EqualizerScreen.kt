@@ -101,42 +101,32 @@ fun EqualizerScreen(
     } else {
         AudioVisualizerFrame()
     }
-    val hasActiveSignal = isPlaying && state.enabled && visualizerFrameFlow != null
+    val hasActiveSignal = isPlaying && visualizerFrameFlow != null && liveFrame.hasSignal
 
-    val rawLeftLevel = remember(liveFrame, hasActiveSignal) {
-        if (!hasActiveSignal) 0f
-        else {
-            val bands = liveFrame.spectrumBands
-            val lowAvg = if (bands.size >= 8) {
-                var sum = 0f
-                for (i in 0 until 8) sum += bands[i]
-                sum / 8f
-            } else 0f
-            (liveFrame.bassEnergy * 0.58f + lowAvg * 0.62f).coerceIn(0f, 1f)
-        }
-    }
-    val rawRightLevel = remember(liveFrame, hasActiveSignal) {
-        if (!hasActiveSignal) 0f
-        else {
-            val bands = liveFrame.spectrumBands
-            val highAvg = if (bands.size >= 28) {
-                var sum = 0f
-                for (i in 12 until 28) sum += bands[i]
-                sum / 16f
-            } else 0f
-            (liveFrame.midEnergy * 0.36f + liveFrame.trebleEnergy * 0.44f + highAvg * 0.48f).coerceIn(0f, 1f)
-        }
-    }
+    val rawLeftLevel = if (hasActiveSignal) liveFrame.leftLevel.coerceIn(0f, 1f) else 0f
+    val rawRightLevel = if (hasActiveSignal) liveFrame.rightLevel.coerceIn(0f, 1f) else 0f
+    val rawLeftPeak = if (hasActiveSignal) liveFrame.leftPeak.coerceIn(0f, 1f) else 0f
+    val rawRightPeak = if (hasActiveSignal) liveFrame.rightPeak.coerceIn(0f, 1f) else 0f
 
     val smoothLeft by animateFloatAsState(
         targetValue = rawLeftLevel,
-        animationSpec = tween(durationMillis = if (effects.effectiveAnimations) 75 else 1),
+        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else if (rawLeftLevel > 0.01f) 55 else 180),
         label = "eq_vu_left"
     )
     val smoothRight by animateFloatAsState(
         targetValue = rawRightLevel,
-        animationSpec = tween(durationMillis = if (effects.effectiveAnimations) 75 else 1),
+        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else if (rawRightLevel > 0.01f) 55 else 180),
         label = "eq_vu_right"
+    )
+    val smoothLeftPeak by animateFloatAsState(
+        targetValue = rawLeftPeak,
+        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else 140),
+        label = "eq_vu_left_peak"
+    )
+    val smoothRightPeak by animateFloatAsState(
+        targetValue = rawRightPeak,
+        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else 140),
+        label = "eq_vu_right_peak"
     )
 
     Column(
@@ -196,12 +186,13 @@ fun EqualizerScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (state.enabled) {
-                            if (hasActiveSignal) "10 bandas · Medidores activos" else "10 bandas · Activo"
-                        } else {
-                            "Procesamiento en pausa"
+                        text = when {
+                            hasActiveSignal && liveFrame.hasStereoChannels -> "10 bandas · Estéreo L/R en vivo"
+                            hasActiveSignal -> "10 bandas · Señal en vivo"
+                            state.enabled -> "10 bandas · Activo"
+                            else -> "Procesamiento en pausa"
                         },
-                        color = if (state.enabled) cyanAccent.copy(alpha = 0.85f) else palette.textMuted,
+                        color = if (state.enabled || hasActiveSignal) cyanAccent.copy(alpha = 0.85f) else palette.textMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -458,8 +449,8 @@ fun EqualizerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "L · BASS",
-                        color = cyanAccent.copy(alpha = if (state.enabled) 0.85f else 0.4f),
+                        text = if (liveFrame.hasStereoChannels || !hasActiveSignal) "L · ESTÉREO" else "L · MONO",
+                        color = cyanAccent.copy(alpha = if (hasActiveSignal || state.enabled) 0.85f else 0.4f),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.9.sp
@@ -472,8 +463,8 @@ fun EqualizerScreen(
                         letterSpacing = 0.5.sp
                     )
                     Text(
-                        text = "R · AIR",
-                        color = violetAccent.copy(alpha = if (state.enabled) 0.85f else 0.4f),
+                        text = if (liveFrame.hasStereoChannels || !hasActiveSignal) "R · ESTÉREO" else "R · MONO",
+                        color = violetAccent.copy(alpha = if (hasActiveSignal || state.enabled) 0.85f else 0.4f),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.9.sp
@@ -485,10 +476,11 @@ fun EqualizerScreen(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Left Real-Time Segmented Luminous Meter
+                    // Left Real-Time Stereo Segmented VU Meter with Peak Hold
                     VerticalSegmentedMeter(
                         level = smoothLeft,
-                        active = state.enabled,
+                        peakLevel = smoothLeftPeak,
+                        active = smoothLeft > 0.008f || smoothLeftPeak > 0.01f,
                         glassMode = glassMode,
                         label = "L",
                         accentLow = Color(0xFF34E4FF),
@@ -535,10 +527,11 @@ fun EqualizerScreen(
                         }
                     }
 
-                    // Right Real-Time Segmented Luminous Meter
+                    // Right Real-Time Stereo Segmented VU Meter with Peak Hold
                     VerticalSegmentedMeter(
                         level = smoothRight,
-                        active = state.enabled,
+                        peakLevel = smoothRightPeak,
+                        active = smoothRight > 0.008f || smoothRightPeak > 0.01f,
                         glassMode = glassMode,
                         label = "R",
                         accentLow = Color(0xFF4FD8FF),
@@ -701,6 +694,7 @@ fun EqualizerScreen(
 @Composable
 private fun VerticalSegmentedMeter(
     level: Float,
+    peakLevel: Float,
     active: Boolean,
     glassMode: LiquidGlassMode,
     label: String,
@@ -717,6 +711,9 @@ private fun VerticalSegmentedMeter(
         LiquidGlassMode.OFF -> 8
     }
     val litCount = if (active) (level.coerceIn(0f, 1f) * segments).roundToInt() else 0
+    val peakIdx = if (active && peakLevel > 0.03f) {
+        ((peakLevel.coerceIn(0f, 1f) * (segments - 1)).roundToInt()).coerceIn(0, segments - 1)
+    } else -1
 
     Column(
         modifier = modifier.width(15.dp),
@@ -759,6 +756,7 @@ private fun VerticalSegmentedMeter(
                 val frac = i.toFloat() / (segments - 1).coerceAtLeast(1)
                 val y = h - pad - segH - i * (segH + gap)
                 val isLit = i < litCount
+                val isPeakCap = (i == peakIdx)
                 val segColor = when {
                     frac < 0.5f -> lerp(accentLow, accentMid, frac * 2f)
                     else -> lerp(accentMid, accentHigh, (frac - 0.5f) * 2f)
@@ -766,11 +764,14 @@ private fun VerticalSegmentedMeter(
 
                 if (isLit) {
                     if (glassMode == LiquidGlassMode.FULL) {
-                        drawRoundRect(
-                            color = segColor.copy(alpha = 0.32f),
-                            topLeft = Offset(segX - 1.5f, y - 1f),
-                            size = Size(segW + 3f, segH + 2f),
-                            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(segColor.copy(alpha = 0.36f), Color.Transparent),
+                                center = Offset(w / 2f, y + segH / 2f),
+                                radius = w * 0.95f
+                            ),
+                            radius = w * 0.95f,
+                            center = Offset(w / 2f, y + segH / 2f)
                         )
                     }
                     drawRoundRect(
@@ -787,6 +788,13 @@ private fun VerticalSegmentedMeter(
                             cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                         )
                     }
+                } else if (isPeakCap) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.92f),
+                        topLeft = Offset(segX, y),
+                        size = Size(segW, segH),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    )
                 } else {
                     drawRoundRect(
                         color = Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.22f),

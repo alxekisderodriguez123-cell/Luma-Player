@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -24,9 +25,12 @@ import com.xanderai.lumaplayer.R
 import com.xanderai.lumaplayer.widget.LumaWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -34,6 +38,7 @@ class LumaMediaService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var widgetVisualizerJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     companion object {
@@ -89,9 +94,17 @@ class LumaMediaService : MediaSessionService() {
                 }
             }
 
+            override fun onVolumeChanged(volume: Float) {
+                app.audioSpectrumSink.outputGainFactor = volume.coerceIn(0f, 1f)
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                app.audioSpectrumSink.outputGainFactor = player.volume.coerceIn(0f, 1f)
                 if (!isPlaying) {
+                    stopWidgetVisualizerTicker(app)
                     app.audioSpectrumSink.reset()
+                } else {
+                    startWidgetVisualizerTickerIfNeeded(app, player)
                 }
                 notifyWidgetUpdate(player)
             }
@@ -175,6 +188,7 @@ class LumaMediaService : MediaSessionService() {
 
     override fun onDestroy() {
         val app = application as LumaApplication
+        stopWidgetVisualizerTicker(app)
         app.equalizerManager.release()
         app.audioSpectrumSink.reset()
         mediaSession?.run {
@@ -186,6 +200,49 @@ class LumaMediaService : MediaSessionService() {
         activePlayer = null
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun startWidgetVisualizerTickerIfNeeded(app: LumaApplication, player: Player) {
+        if (widgetVisualizerJob?.isActive == true) return
+        if (!LumaWidgetProvider.hasPinnedWidgets(this)) return
+
+        app.audioSpectrumSink.setConsumerActive("widget", true)
+        widgetVisualizerJob = serviceScope.launch(Dispatchers.Main.immediate) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            while (isActive) {
+                if (!LumaWidgetProvider.hasPinnedWidgets(this@LumaMediaService)) {
+                    break
+                }
+                val screenOn = powerManager?.isInteractive != false
+                if (screenOn && player.isPlaying) {
+                    app.audioSpectrumSink.outputGainFactor = player.volume.coerceIn(0f, 1f)
+                    val frame = app.audioSpectrumSink.visualizerFrame.value
+                    val waveCopy = frame.waveformSamples.copyOf()
+                    val energy = frame.energy
+                    val bass = frame.bassEnergy
+                    val hasSig = frame.hasSignal
+                    kotlinx.coroutines.withContext(Dispatchers.Default) {
+                        LumaWidgetProvider.pushLiveWaveformFrame(
+                            context = this@LumaMediaService,
+                            waveformSamples = waveCopy,
+                            energy = energy,
+                            bassEnergy = bass,
+                            hasSignal = hasSig,
+                            isPlaying = true
+                        )
+                    }
+                }
+                // ~5 FPS lightweight partial widget update: smooth audio-reactive motion with low battery load
+                delay(200L)
+            }
+            app.audioSpectrumSink.setConsumerActive("widget", false)
+        }
+    }
+
+    private fun stopWidgetVisualizerTicker(app: LumaApplication) {
+        widgetVisualizerJob?.cancel()
+        widgetVisualizerJob = null
+        app.audioSpectrumSink.setConsumerActive("widget", false)
     }
 
     private fun notifyWidgetUpdate(player: Player) {

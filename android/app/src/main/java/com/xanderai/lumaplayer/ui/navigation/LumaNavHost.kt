@@ -76,6 +76,7 @@ import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.EqualizerState
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.MediaKind
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
@@ -91,6 +92,7 @@ import com.xanderai.lumaplayer.data.repository.DuplicateDeletionGuard
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.MediaLibraryNotifier
 import com.xanderai.lumaplayer.data.repository.ScanSummary
+import com.xanderai.lumaplayer.playback.AudioVisualizerFrame
 import com.xanderai.lumaplayer.ui.components.BottomNavTab
 import com.xanderai.lumaplayer.ui.components.GoogleRgbEdgeHalo
 import com.xanderai.lumaplayer.ui.components.LiquidGlassBottomNav
@@ -125,6 +127,7 @@ import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import com.xanderai.lumaplayer.ui.theme.defaultDynamicPaletteFor
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private val MAIN_TAB_ORDER = listOf(
@@ -1430,9 +1433,9 @@ fun LumaNavHost(
                     ) {
                         val needSpectrum = effects.effectiveVisualizer || effects.effectiveReactiveBg
                         DisposableEffect(needSpectrum) {
-                            app.audioSpectrumSink.visualizerActive = needSpectrum
+                            app.audioSpectrumSink.setConsumerActive("player", needSpectrum)
                             onDispose {
-                                app.audioSpectrumSink.visualizerActive = false
+                                app.audioSpectrumSink.setConsumerActive("player", false)
                             }
                         }
                         val currentAudioTrack = remember(playbackState.currentMediaId, playbackState.currentKind, tracks) {
@@ -1549,11 +1552,11 @@ fun LumaNavHost(
 
                     composable("equalizer") {
                         val eqState by app.preferences.equalizerFlow.collectAsState(initial = EqualizerState())
-                        val needEqSpectrum = effects.effectiveVisualizer && eqState.enabled && playbackState.isPlaying
+                        val needEqSpectrum = effects.effectiveVisualizer && playbackState.isPlaying
                         DisposableEffect(needEqSpectrum) {
-                            app.audioSpectrumSink.visualizerActive = needEqSpectrum
+                            app.audioSpectrumSink.setConsumerActive("equalizer", needEqSpectrum)
                             onDispose {
-                                app.audioSpectrumSink.visualizerActive = false
+                                app.audioSpectrumSink.setConsumerActive("equalizer", false)
                             }
                         }
                         EqualizerScreen(
@@ -1702,11 +1705,17 @@ fun LumaNavHost(
                     }
                 }
                 if (!isFullscreenVideoRoute && currentRoute != "splash") {
-                    GoogleRgbEdgeHalo(
+                    val wantEdgeAudio = effects.effectiveGlassMode == LiquidGlassMode.FULL &&
+                        effects.effectiveVisualizer &&
+                        playbackState.isPlaying
+                    LiveGoogleRgbEdgeHalo(
                         dynamicPalette = dynamicPalette,
                         isPlaying = playbackState.isPlaying,
-                        cornerRadius = 26.dp,
-                        modifier = Modifier.fillMaxSize()
+                        wantAudioPulse = wantEdgeAudio,
+                        visualizerFrameFlow = app.audioSpectrumSink.visualizerFrame,
+                        onSetConsumerActive = { active ->
+                            app.audioSpectrumSink.setConsumerActive("edge_halo", active)
+                        }
                     )
                 }
             }
@@ -1882,4 +1891,33 @@ fun LumaNavHost(
             onRestoreDefaults = { scope.launch { app.preferences.restoreDefaultQuickActions() } }
         )
     }
+}
+
+@Composable
+private fun LiveGoogleRgbEdgeHalo(
+    dynamicPalette: DynamicArtworkPalette?,
+    isPlaying: Boolean,
+    wantAudioPulse: Boolean,
+    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>,
+    onSetConsumerActive: (Boolean) -> Unit
+) {
+    DisposableEffect(wantAudioPulse) {
+        onSetConsumerActive(wantAudioPulse)
+        onDispose {
+            onSetConsumerActive(false)
+        }
+    }
+    val audioEnergy = if (wantAudioPulse) {
+        val frame by visualizerFrameFlow.collectAsState()
+        if (frame.hasSignal) (frame.bassEnergy * 0.65f + frame.energy * 0.35f).coerceIn(0f, 1f) else 0f
+    } else {
+        0f
+    }
+    GoogleRgbEdgeHalo(
+        dynamicPalette = dynamicPalette,
+        isPlaying = isPlaying,
+        cornerRadius = 26.dp,
+        audioEnergy = audioEnergy,
+        modifier = Modifier.fillMaxSize()
+    )
 }

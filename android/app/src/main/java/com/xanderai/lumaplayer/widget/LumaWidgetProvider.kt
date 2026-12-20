@@ -97,6 +97,74 @@ class LumaWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        fun hasPinnedWidgets(context: Context): Boolean {
+            val manager = AppWidgetManager.getInstance(context.applicationContext)
+            val ids = manager.getAppWidgetIds(ComponentName(context.applicationContext, LumaWidgetProvider::class.java))
+            return ids.isNotEmpty()
+        }
+
+        /**
+         * Lightweight partial update invoked by LumaMediaService (~5 FPS while playing & screen on).
+         * Replaces only R.id.widget_waveform_ring without re-sending covers or blurred backdrops.
+         */
+        fun pushLiveWaveformFrame(
+            context: Context,
+            waveformSamples: FloatArray,
+            energy: Float,
+            bassEnergy: Float,
+            hasSignal: Boolean,
+            isPlaying: Boolean
+        ) {
+            val appContext = context.applicationContext
+            val manager = AppWidgetManager.getInstance(appContext)
+            val ids = manager.getAppWidgetIds(ComponentName(appContext, LumaWidgetProvider::class.java))
+            if (ids.isEmpty()) return
+
+            var expandedBmp: android.graphics.Bitmap? = null
+            var mediumBmp: android.graphics.Bitmap? = null
+
+            for (appWidgetId in ids) {
+                val bucket = resolveBucketForWidget(manager, appWidgetId)
+                if (bucket == WidgetSizeBucket.COMPACT) continue
+
+                val bmp = if (bucket == WidgetSizeBucket.EXPANDED) {
+                    expandedBmp ?: WidgetArtworkRenderer.renderLiveWaveformRing(
+                        sizePx = 148,
+                        waveformSamples = waveformSamples,
+                        energy = energy,
+                        bassEnergy = bassEnergy,
+                        hasSignal = hasSignal,
+                        isPlaying = isPlaying
+                    ).also { expandedBmp = it }
+                } else {
+                    mediumBmp ?: WidgetArtworkRenderer.renderLiveWaveformRing(
+                        sizePx = 96,
+                        waveformSamples = waveformSamples,
+                        energy = energy,
+                        bassEnergy = bassEnergy,
+                        hasSignal = hasSignal,
+                        isPlaying = isPlaying
+                    ).also { mediumBmp = it }
+                } ?: continue
+
+                val partial = RemoteViews(appContext.packageName, layoutForBucket(bucket))
+                partial.setImageViewBitmap(R.id.widget_waveform_ring, bmp)
+                if (bucket == WidgetSizeBucket.EXPANDED) {
+                    partial.setTextViewText(
+                        R.id.widget_status_label,
+                        when {
+                            !isPlaying -> "EN PAUSA"
+                            hasSignal -> "EN VIVO"
+                            else -> "SONANDO"
+                        }
+                    )
+                }
+                runCatching {
+                    manager.partiallyUpdateAppWidget(appWidgetId, partial)
+                }
+            }
+        }
+
         private fun renderAndPushAsync(
             context: Context,
             widgetIds: IntArray,
