@@ -211,6 +211,9 @@ fun LumaNavHost(
     val trackStatsMap by app.repository.trackStatsMapFlow.collectAsState(initial = emptyMap())
     val blacklist by app.repository.blacklistFlow.collectAsState(initial = emptyList())
     val audioPositionsMap by app.repository.audioPositionsMapFlow.collectAsState(initial = emptyMap())
+    val audioPositionMsMap = remember(audioPositionsMap) {
+        audioPositionsMap.mapValues { it.value.positionMs }
+    }
     val liveProgress by app.playbackController.progressState.collectAsState()
 
     val palette = LocalLumaPalette.current
@@ -959,7 +962,7 @@ fun LumaNavHost(
                             tags = tags,
                             trackTagIdsMap = trackTagIdsMap,
                             trackStatsMap = trackStatsMap,
-                            audioPositionsMap = audioPositionsMap,
+                            audioPositionsMap = audioPositionMsMap,
                             onShuffleByAlbum = { list -> app.playbackController.playAlbumShuffle(list) },
                             onOpenAssignTags = { list -> assignTagsTracks = list },
                             onOpenBatchEdit = { list -> batchEditTracks = list },
@@ -1016,7 +1019,7 @@ fun LumaNavHost(
                             tags = tags,
                             trackTagIdsMap = trackTagIdsMap,
                             trackStatsMap = trackStatsMap,
-                            audioPositionsMap = audioPositionsMap,
+                            audioPositionsMap = audioPositionMsMap,
                             onShuffleByAlbum = { list -> app.playbackController.playAlbumShuffle(list) },
                             onOpenAssignTags = { list -> assignTagsTracks = list },
                             onOpenBatchEdit = { list -> batchEditTracks = list },
@@ -1075,7 +1078,7 @@ fun LumaNavHost(
                             tags = tags,
                             trackTagIdsMap = trackTagIdsMap,
                             trackStatsMap = trackStatsMap,
-                            audioPositionsMap = audioPositionsMap,
+                            audioPositionsMap = audioPositionMsMap,
                             onShuffleByAlbum = { list -> app.playbackController.playAlbumShuffle(list) },
                             onOpenAssignTags = { list -> assignTagsTracks = list },
                             onOpenBatchEdit = { list -> batchEditTracks = list },
@@ -1639,9 +1642,9 @@ fun LumaNavHost(
                             onRecordOnlinePlay = { vid, title, channel, listenedMs ->
                                 scope.launch {
                                     app.repository.recordOnlinePlayEvent(
-                                        externalKey = vid,
+                                        videoId = vid,
                                         title = title,
-                                        channelOrArtist = channel,
+                                        channelTitle = channel,
                                         listenedMs = listenedMs
                                     )
                                 }
@@ -1810,9 +1813,10 @@ fun LumaNavHost(
 
     if (showBookmarksDialog && playbackState.currentKind == MediaKind.AUDIO && playbackState.currentMediaId != null) {
         val currentTrackId = playbackState.currentMediaId!!
-        val bookmarks by remember(currentTrackId) {
-            app.repository.audiobookBookmarksFlow(currentTrackId)
-        }.collectAsState(initial = emptyList())
+        val allBookmarks by app.repository.audiobookBookmarksFlow.collectAsState(initial = emptyList())
+        val bookmarks = remember(allBookmarks, currentTrackId) {
+            allBookmarks.filter { it.trackId == currentTrackId }
+        }
         AudiobookBookmarksDialog(
             trackTitle = playbackState.currentTitle,
             currentPositionMs = liveProgress.positionMs,
