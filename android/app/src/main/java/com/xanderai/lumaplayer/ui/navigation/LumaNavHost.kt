@@ -92,6 +92,7 @@ import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.MediaLibraryNotifier
 import com.xanderai.lumaplayer.data.repository.ScanSummary
 import com.xanderai.lumaplayer.ui.components.BottomNavTab
+import com.xanderai.lumaplayer.ui.components.GoogleRgbEdgeHalo
 import com.xanderai.lumaplayer.ui.components.LiquidGlassBottomNav
 import com.xanderai.lumaplayer.ui.components.LumaBackdrop
 import com.xanderai.lumaplayer.ui.components.MiniPlayerBar
@@ -610,6 +611,9 @@ fun LumaNavHost(
     val ambientColors: Pair<Color, Color>? = remember(dynamicPalette) {
         if (dynamicPalette.hasArtwork) dynamicPalette.primary to dynamicPalette.secondary else null
     }
+    val extraAmbientColors: List<Color>? = remember(dynamicPalette) {
+        if (dynamicPalette.hasArtwork) listOf(dynamicPalette.accent, dynamicPalette.complementary) else null
+    }
     val activeAccentColor: Color? = remember(effects.effectiveDynamicColors, dynamicPalette) {
         if (effects.effectiveDynamicColors && dynamicPalette.hasArtwork) dynamicPalette.secondary else null
     }
@@ -677,7 +681,8 @@ fun LumaNavHost(
         backgroundBlur = settings.backgroundBlur,
         backgroundDim = settings.backgroundDim,
         backgroundBrightness = settings.backgroundBrightness,
-        ambientColors = if (settings.dynamicBackgroundEnabled) ambientColors else null
+        ambientColors = if (settings.dynamicBackgroundEnabled) ambientColors else null,
+        extraAmbientColors = if (settings.dynamicBackgroundEnabled) extraAmbientColors else null
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -1544,11 +1549,20 @@ fun LumaNavHost(
 
                     composable("equalizer") {
                         val eqState by app.preferences.equalizerFlow.collectAsState(initial = EqualizerState())
+                        val needEqSpectrum = effects.effectiveVisualizer && eqState.enabled && playbackState.isPlaying
+                        DisposableEffect(needEqSpectrum) {
+                            app.audioSpectrumSink.visualizerActive = needEqSpectrum
+                            onDispose {
+                                app.audioSpectrumSink.visualizerActive = false
+                            }
+                        }
                         EqualizerScreen(
                             state = eqState,
                             replayGainEnabled = settings.replayGainEnabled,
                             replayGainDb = playbackState.currentReplayGainDb,
                             onToggleReplayGain = { v -> scope.launch { app.preferences.setReplayGainEnabled(v) } },
+                            visualizerFrameFlow = app.audioSpectrumSink.visualizerFrame,
+                            isPlaying = playbackState.isPlaying,
                             onBack = { navController.popBackStack() },
                             onUpdateState = { next ->
                                 scope.launch { app.preferences.saveEqualizerState(next) }
@@ -1686,6 +1700,14 @@ fun LumaNavHost(
                             )
                         }
                     }
+                }
+                if (!isFullscreenVideoRoute && currentRoute != "splash") {
+                    GoogleRgbEdgeHalo(
+                        dynamicPalette = dynamicPalette,
+                        isPlaying = playbackState.isPlaying,
+                        cornerRadius = 26.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }

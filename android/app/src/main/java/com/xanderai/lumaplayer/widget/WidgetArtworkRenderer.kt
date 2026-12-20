@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.media.MediaMetadataRetriever
@@ -19,9 +21,12 @@ import android.util.Size
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class WidgetSizeBucket(
     val id: String,
@@ -97,7 +102,146 @@ object WidgetArtworkRenderer {
         }
     }
 
+    private val waveformCache = LruCache<String, Bitmap>(12)
     private val lock = Any()
+
+    /**
+     * Renders a crisp luminous circular cyan audio waveform ring inspired by the horizontal
+     * Liquid Glass 2.0 player reference. Pre-composited cleanly into a compact Bitmap so
+     * RemoteViews home-screen widgets render smoothly without live GPU shaders or high battery use.
+     */
+    fun renderCircularWaveformRing(
+        sizePx: Int,
+        trackSeed: String,
+        isPlaying: Boolean
+    ): Bitmap? {
+        val safeSize = sizePx.coerceIn(72, 220)
+        val key = "${safeSize}_${trackSeed.hashCode()}_${if (isPlaying) 1 else 0}"
+        synchronized(lock) {
+            waveformCache.get(key)?.takeUnless { it.isRecycled }?.let { return it }
+        }
+
+        val rendered = runCatching {
+            val bmp = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val cx = safeSize / 2f
+            val cy = safeSize / 2f
+            val outerR = safeSize * 0.43f
+
+            // Deep translucent glass disc interior for crisp cyan contrast
+            val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    cx, cy, outerR,
+                    intArrayOf(
+                        Color.argb(if (isPlaying) 170 else 135, 10, 26, 56),
+                        Color.argb(if (isPlaying) 205 else 165, 5, 14, 34),
+                        Color.argb(220, 8, 22, 48)
+                    ),
+                    floatArrayOf(0f, 0.72f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, outerR, discPaint)
+
+            // Soft outer cyan-to-violet halo glow
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = safeSize * 0.055f
+                color = Color.argb(if (isPlaying) 76 else 42, 74, 226, 255)
+            }
+            canvas.drawCircle(cx, cy, outerR, glowPaint)
+
+            val midGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = safeSize * 0.028f
+                color = Color.argb(if (isPlaying) 138 else 72, 120, 240, 255)
+            }
+            canvas.drawCircle(cx, cy, outerR, midGlowPaint)
+
+            // Crisp luminous ring rim
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = (safeSize * 0.014f).coerceAtLeast(1.8f)
+                shader = LinearGradient(
+                    0f, 0f, safeSize.toFloat(), safeSize.toFloat(),
+                    intArrayOf(
+                        Color.argb(if (isPlaying) 250 else 170, 175, 248, 255),
+                        Color.argb(if (isPlaying) 245 else 155, 78, 224, 255),
+                        Color.argb(if (isPlaying) 235 else 145, 148, 124, 255)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, outerR, rimPaint)
+
+            // Deterministic smooth acoustic waveform inside the circle
+            val seed = abs(trackSeed.ifBlank { "Aureo" }.hashCode())
+            val phase = (seed % 37) * 0.21f
+            val freq = 3.2f + (seed % 4) * 0.45f
+            val waveLeft = cx - outerR * 0.80f
+            val waveWidth = outerR * 1.60f
+            val maxAmp = outerR * (if (isPlaying) 0.42f else 0.20f)
+            val samples = 64
+
+            val wavePath = Path()
+            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = (safeSize * 0.008f).coerceAtLeast(1.0f)
+                strokeCap = Paint.Cap.ROUND
+                color = Color.argb(if (isPlaying) 92 else 52, 118, 242, 255)
+            }
+
+            for (i in 0 until samples) {
+                val t = i.toFloat() / (samples - 1)
+                val x = waveLeft + t * waveWidth
+                val env = sin(t * PI).toFloat()
+                val mod = sin(t * PI * freq + phase).toFloat() * 0.72f +
+                    sin(t * PI * (freq * 2.15f) + phase * 1.4f).toFloat() * 0.28f
+                val y = cy + mod * maxAmp * env
+                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+
+                if (i % 2 == 0) {
+                    canvas.drawLine(x, cy, x, y, barPaint)
+                }
+            }
+
+            // Wide soft glow stroke behind waveform curve
+            val waveGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = (safeSize * 0.032f).coerceAtLeast(3.2f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = Color.argb(if (isPlaying) 96 else 48, 86, 232, 255)
+            }
+            canvas.drawPath(wavePath, waveGlowPaint)
+
+            // Crisp bright cyan-white core waveform curve
+            val waveCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = (safeSize * 0.015f).coerceAtLeast(1.6f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                shader = LinearGradient(
+                    waveLeft, cy, waveLeft + waveWidth, cy,
+                    intArrayOf(
+                        Color.argb(if (isPlaying) 220 else 140, 110, 224, 255),
+                        Color.argb(if (isPlaying) 255 else 185, 226, 252, 255),
+                        Color.argb(if (isPlaying) 220 else 140, 148, 178, 255)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawPath(wavePath, waveCorePaint)
+            bmp
+        }.getOrNull()
+
+        if (rendered != null) {
+            synchronized(lock) { waveformCache.put(key, rendered) }
+        }
+        return rendered
+    }
 
     fun computeArtworkKey(artUriString: String?, mediaUriString: String?): String? {
         val raw = when {
@@ -399,18 +543,18 @@ object WidgetArtworkRenderer {
             }
             canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, artPaint)
 
-            // Crisp Liquid Glass specular hairline around the cover
-            val inset = 1f
+            // Crisp Liquid Glass 2.0 specular rim around the cover
+            val inset = 1.2f
             val borderRect = RectF(inset, inset, sizePx - inset, sizePx - inset)
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 1.6f
+                strokeWidth = 2.0f
                 this.shader = LinearGradient(
                     0f, 0f, sizePx.toFloat(), sizePx.toFloat(),
                     intArrayOf(
-                        Color.argb(120, 255, 255, 255),
-                        Color.argb(38, 255, 255, 255),
-                        Color.argb(90, 154, 208, 255)
+                        Color.argb(185, 255, 255, 255),
+                        Color.argb(90, 128, 232, 255),
+                        Color.argb(135, 168, 130, 255)
                     ),
                     null,
                     Shader.TileMode.CLAMP

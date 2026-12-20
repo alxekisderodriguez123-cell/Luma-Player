@@ -174,6 +174,24 @@ class LumaWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_bg_art, View.GONE)
             }
 
+            if (bucket == WidgetSizeBucket.EXPANDED || bucket == WidgetSizeBucket.MEDIUM) {
+                val ringSize = if (bucket == WidgetSizeBucket.EXPANDED) 180 else 108
+                val ringBmp = WidgetArtworkRenderer.renderCircularWaveformRing(
+                    sizePx = ringSize,
+                    trackSeed = snapshot.title,
+                    isPlaying = snapshot.isPlaying
+                )
+                if (ringBmp != null) {
+                    views.setImageViewBitmap(R.id.widget_waveform_ring, ringBmp)
+                }
+            }
+            if (bucket == WidgetSizeBucket.EXPANDED) {
+                views.setTextViewText(
+                    R.id.widget_status_label,
+                    if (snapshot.isPlaying) "SONANDO" else "EN PAUSA"
+                )
+            }
+
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }

@@ -26,6 +26,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -101,9 +103,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -122,6 +127,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
@@ -139,7 +145,9 @@ import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import com.xanderai.lumaplayer.ui.theme.defaultDynamicPaletteFor
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -892,6 +900,10 @@ fun ExpandedPlayerScreen(
                 progressFlow = progressFlow,
                 fallbackDurationMs = playbackState.durationMs,
                 activeColor = dynSecondary,
+                secondaryColor = dynPrimary,
+                visualizerFrameFlow = visualizerFrameFlow,
+                isPlaying = playbackState.isPlaying,
+                trackSeed = playbackState.currentTitle,
                 onSeekTo = onSeekTo
             )
 
@@ -1557,42 +1569,276 @@ private fun ExpandedSeekBarSection(
     progressFlow: StateFlow<PlaybackProgress>,
     fallbackDurationMs: Long,
     activeColor: Color,
+    secondaryColor: Color = Color(0xFF8E6BFF),
+    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>? = null,
+    isPlaying: Boolean = false,
+    trackSeed: String = "",
     onSeekTo: (Long) -> Unit
 ) {
     val palette = LocalLumaPalette.current
+    val effects = LocalLumaEffects.current
+    val haptics = rememberLumaHaptics()
+    val glassMode = effects.effectiveGlassMode
     val progress by progressFlow.collectAsState()
+    val liveFrame = if (visualizerFrameFlow != null && isPlaying && glassMode != LiquidGlassMode.OFF) {
+        visualizerFrameFlow.collectAsState().value
+    } else null
+
     var isSeeking by remember { mutableStateOf(false) }
     var seekFraction by remember { mutableFloatStateOf(0f) }
 
     val totalMs = (progress.durationMs.takeIf { it > 0L } ?: fallbackDurationMs).coerceAtLeast(1L)
-    val liveSliderPos = if (isSeeking) seekFraction else {
+    val latestTotalMs by rememberUpdatedState(totalMs)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+
+    val rawProgress = if (isSeeking) seekFraction else {
         (progress.positionMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
     }
-
-    Slider(
-        value = liveSliderPos,
-        onValueChange = { frac ->
-            isSeeking = true
-            seekFraction = frac
-        },
-        onValueChangeFinished = {
-            onSeekTo((seekFraction * totalMs).toLong())
-            isSeeking = false
-        },
-        colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = activeColor,
-            inactiveTrackColor = palette.glassSubtleBorder
-        ),
-        modifier = Modifier.fillMaxWidth()
+    val smoothProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = if (isSeeking || !effects.effectiveAnimations) 1 else 180),
+        label = "waveform_progress"
     )
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isSeeking) 1.25f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "seek_thumb_scale"
+    )
+
+    val barCount = when (glassMode) {
+        LiquidGlassMode.FULL -> 46
+        LiquidGlassMode.BALANCED -> 38
+        LiquidGlassMode.LIGHT -> 30
+        LiquidGlassMode.OFF -> 0
+    }
+    // Deterministic gentle waveform envelope derived from track metadata so every track has its own curve
+    val baseWaveform = remember(trackSeed, barCount) {
+        if (barCount <= 0) FloatArray(0)
+        else {
+            val seed = abs(trackSeed.ifBlank { "Aureo" }.hashCode())
+            val f1 = 2.4f + (seed % 5) * 0.45f
+            val f2 = 6.2f + ((seed / 7) % 5) * 0.65f
+            val p1 = (seed % 31) * 0.2f
+            val p2 = ((seed / 13) % 29) * 0.24f
+            FloatArray(barCount) { idx ->
+                val t = idx.toFloat() / (barCount - 1).coerceAtLeast(1)
+                val edge = 0.45f + 0.55f * sin(t * PI).toFloat()
+                val w1 = 0.5f + 0.5f * sin(t * PI * f1 + p1).toFloat()
+                val w2 = 0.5f + 0.5f * sin(t * PI * f2 + p2).toFloat()
+                (0.24f + (w1 * 0.48f + w2 * 0.28f) * edge).coerceIn(0.22f, 0.96f)
+            }
+        }
+    }
+
+    val cyanGlow = lerp(activeColor, Color(0xFF7BE8FF), 0.35f)
+    val playedEnd = lerp(secondaryColor, Color(0xFFA07BFF), 0.30f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    haptics.tick()
+                    latestOnSeekTo((frac * latestTotalMs).toLong())
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isSeeking = true
+                        seekFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        haptics.tick()
+                    },
+                    onDragEnd = {
+                        latestOnSeekTo((seekFraction * latestTotalMs).toLong())
+                        isSeeking = false
+                    },
+                    onDragCancel = {
+                        isSeeking = false
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        seekFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val cy = h / 2f
+            val capsuleH = if (barCount > 0) 24.dp.toPx() else 10.dp.toPx()
+            val capsuleTop = cy - capsuleH / 2f
+            val capsuleR = CornerRadius(capsuleH / 2f, capsuleH / 2f)
+            val horizontalPad = 8.dp.toPx()
+            val usableW = (w - horizontalPad * 2f).coerceAtLeast(10f)
+            val progressX = horizontalPad + usableW * smoothProgress.coerceIn(0f, 1f)
+
+            // 1. Frosted rounded Liquid Glass capsule track backing
+            drawRoundRect(
+                color = if (palette.isDark) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.34f),
+                topLeft = Offset(0f, capsuleTop),
+                size = Size(w, capsuleH),
+                cornerRadius = capsuleR
+            )
+            if (glassMode != LiquidGlassMode.OFF) {
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.44f),
+                            Color.Transparent,
+                            activeColor.copy(alpha = 0.08f)
+                        ),
+                        startY = capsuleTop,
+                        endY = capsuleTop + capsuleH
+                    ),
+                    topLeft = Offset(0f, capsuleTop),
+                    size = Size(w, capsuleH),
+                    cornerRadius = capsuleR
+                )
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.72f),
+                            palette.glassSubtleBorder.copy(alpha = 0.18f),
+                            activeColor.copy(alpha = 0.36f)
+                        )
+                    ),
+                    topLeft = Offset(0f, capsuleTop),
+                    size = Size(w, capsuleH),
+                    cornerRadius = capsuleR,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+
+            // 2. Integrated played glass gradient fill
+            val fillW = (progressX - 0f).coerceIn(0f, w)
+            if (fillW > 2f) {
+                val fillBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        cyanGlow.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.92f else 0.42f),
+                        playedEnd.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.92f else 0.36f),
+                        cyanGlow.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.96f else 0.62f)
+                    ),
+                    startX = 0f,
+                    endX = fillW.coerceAtLeast(12f)
+                )
+                drawRoundRect(
+                    brush = fillBrush,
+                    topLeft = Offset(0f, capsuleTop),
+                    size = Size(fillW, capsuleH),
+                    cornerRadius = capsuleR
+                )
+            }
+
+            // 3. Integrated audio waveform bars (deterministic track envelope + live spectrum modulation)
+            if (barCount > 0) {
+                val step = usableW / barCount
+                val barW = (step * 0.48f).coerceIn(2f, 4.5f)
+                val maxBarH = capsuleH * 0.72f
+                val bands = liveFrame?.spectrumBands
+                val energyBoost = if (liveFrame != null && glassMode != LiquidGlassMode.LIGHT) {
+                    (liveFrame.energy * 0.22f).coerceIn(0f, 0.22f)
+                } else 0f
+
+                for (i in 0 until barCount) {
+                    val x = horizontalPad + i * step + (step - barW) / 2f
+                    val frac = i.toFloat() / (barCount - 1).coerceAtLeast(1)
+                    val isPlayed = x + barW * 0.5f <= progressX
+                    val distToHead = abs(frac - smoothProgress)
+
+                    var amp = baseWaveform[i]
+                    if (bands != null && bands.isNotEmpty() && glassMode != LiquidGlassMode.LIGHT) {
+                        val bIdx = ((i * bands.size) / barCount).coerceIn(0, bands.lastIndex)
+                        val nearHead = (1f - (distToHead * 4.5f).coerceIn(0f, 1f))
+                        amp = (amp * (0.76f + energyBoost) + bands[bIdx] * (0.28f + nearHead * 0.30f))
+                            .coerceIn(0.18f, 1.0f)
+                    }
+
+                    val bh = (amp * maxBarH).coerceAtLeast(3.5f)
+                    val topY = cy - bh / 2f
+                    val barColor = if (isPlayed) {
+                        lerp(Color.White.copy(alpha = 0.94f), cyanGlow, if (distToHead < 0.08f) 0.1f else 0.38f)
+                    } else {
+                        Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.56f)
+                    }
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(x, topY),
+                        size = Size(barW, bh),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                }
+            }
+
+            // 4. Specular glass thumb with soft luminous halo
+            val thumbRadius = 8.5.dp.toPx() * thumbScale
+            if (glassMode != LiquidGlassMode.OFF) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            cyanGlow.copy(alpha = if (isSeeking) 0.72f else 0.45f),
+                            playedEnd.copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = Offset(progressX, cy),
+                        radius = thumbRadius * 2.2f
+                    ),
+                    radius = thumbRadius * 2.2f,
+                    center = Offset(progressX, cy)
+                )
+            }
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White,
+                        lerp(Color.White, cyanGlow, 0.28f)
+                    ),
+                    center = Offset(progressX - thumbRadius * 0.25f, cy - thumbRadius * 0.28f),
+                    radius = thumbRadius * 1.3f
+                ),
+                radius = thumbRadius,
+                center = Offset(progressX, cy)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.95f),
+                radius = thumbRadius,
+                center = Offset(progressX, cy),
+                style = Stroke(width = 1.25.dp.toPx())
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(2.dp))
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         val displayMs = if (isSeeking) (seekFraction * totalMs).toLong() else progress.positionMs
-        Text(formatDuration(displayMs), color = palette.textMuted, fontSize = 12.sp)
-        Text(formatDuration(totalMs.takeIf { fallbackDurationMs > 0L || progress.durationMs > 0L } ?: 0L), color = palette.textMuted, fontSize = 12.sp)
+        Text(
+            text = formatDuration(displayMs),
+            color = if (isSeeking) cyanGlow else palette.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (isSeeking) FontWeight.Bold else FontWeight.Medium
+        )
+        Text(
+            text = formatDuration(totalMs.takeIf { fallbackDurationMs > 0L || progress.durationMs > 0L } ?: 0L),
+            color = palette.textMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
