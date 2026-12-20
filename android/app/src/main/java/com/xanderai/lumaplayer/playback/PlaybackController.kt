@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -18,6 +19,7 @@ import com.xanderai.lumaplayer.data.model.RepeatMode
 import com.xanderai.lumaplayer.data.model.SleepTimerState
 import com.xanderai.lumaplayer.data.model.VideoItem
 import com.xanderai.lumaplayer.data.preferences.LumaPreferences
+import com.xanderai.lumaplayer.data.preferences.VideoPlaybackStore
 import com.xanderai.lumaplayer.data.repository.LumaRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,8 @@ class PlaybackController(
     private var queueBehavior = QueueBehavior.REPLACE_WITH_LIST
     private var resumeOnStart = true
     private var isCrossfadingOut = false
+    private var activeVideoSizeBytes = -1L
+    private var activeVideoFilePath = ""
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
@@ -142,6 +146,11 @@ class PlaybackController(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED && _uiState.value.currentKind == MediaKind.VIDEO) {
+                    _uiState.value.currentMediaId?.let { vid ->
+                        VideoPlaybackStore.clearVideoPosition(context, vid)
+                    }
+                }
                 syncFromPlayer(player)
             }
 
@@ -214,17 +223,24 @@ class PlaybackController(
             jumpToQueueIndex(nextIndex)
             return
         }
+        // Reset playback speed to normal when starting audio playback
+        mediaController?.playbackParameters = PlaybackParameters.DEFAULT
+        activeVideoSizeBytes = -1L
+        activeVideoFilePath = ""
         val items = tracks.map { it.toQueueItem() }
         playQueueItems(items, safeIdx)
     }
 
     fun playVideo(video: VideoItem) {
+        activeVideoSizeBytes = video.sizeBytes
+        activeVideoFilePath = video.filePath
+        val resumeMs = VideoPlaybackStore.getResumePosition(context, video)
         val item = video.toQueueItem()
-        playQueueItems(listOf(item), 0)
+        playQueueItems(listOf(item), 0, startPositionMs = resumeMs)
         _uiState.update { it.copy(videoMinimizedToAudio = false) }
     }
 
-    fun playQueueItems(items: List<QueueMediaItem>, startIndex: Int = 0) {
+    fun playQueueItems(items: List<QueueMediaItem>, startIndex: Int = 0, startPositionMs: Long = 0L) {
         if (items.isEmpty()) return
         val controller = mediaController ?: run {
             connect()
@@ -232,7 +248,7 @@ class PlaybackController(
         }
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         val mediaItems = items.map { it.toMediaItem() }
-        controller.setMediaItems(mediaItems, safeIdx, 0L)
+        controller.setMediaItems(mediaItems, safeIdx, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
         controller.volume = targetVolume
         controller.play()
@@ -517,9 +533,41 @@ class PlaybackController(
         _uiState.update { it.copy(videoMinimizedToAudio = minimized) }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.25f, 3.0f)
+        val params = PlaybackParameters(clamped)
+        mediaController?.playbackParameters = params
+        LumaMediaService.activePlayer?.let { active ->
+            if (active !== mediaController) active.playbackParameters = params
+        }
+    }
+
+    fun saveCurrentVideoPosition() {
+        val s = _uiState.value
+        if (s.currentKind != MediaKind.VIDEO) return
+        val id = s.currentMediaId ?: return
+        val pos = mediaController?.currentPosition ?: _progressState.value.positionMs
+        val dur = (mediaController?.duration?.takeIf { it > 0L } ?: _progressState.value.durationMs).coerceAtLeast(0L)
+        if (dur > 0L) {
+            VideoPlaybackStore.saveVideoPosition(
+                context = context,
+                videoId = id,
+                positionMs = pos.coerceAtLeast(0L),
+                durationMs = dur,
+                sizeBytes = activeVideoSizeBytes,
+                filePath = activeVideoFilePath
+            )
+        }
+    }
+
+    fun clearVideoPosition(videoId: Long) {
+        VideoPlaybackStore.clearVideoPosition(context, videoId)
+    }
+
     fun pauseVideoOnExit() {
         val controller = mediaController
         if (_uiState.value.currentKind == MediaKind.VIDEO) {
+            saveCurrentVideoPosition()
             if (controller != null && controller.isPlaying) {
                 controller.pause()
             } else {
@@ -675,6 +723,19 @@ class PlaybackController(
         val s = _uiState.value
         val id = s.currentMediaId ?: return
         val pos = _progressState.value.positionMs
+        if (s.currentKind == MediaKind.VIDEO) {
+            val dur = _progressState.value.durationMs.coerceAtLeast(s.durationMs)
+            if (dur > 0L) {
+                VideoPlaybackStore.saveVideoPosition(
+                    context = context,
+                    videoId = id,
+                    positionMs = pos.coerceAtLeast(0L),
+                    durationMs = dur,
+                    sizeBytes = activeVideoSizeBytes,
+                    filePath = activeVideoFilePath
+                )
+            }
+        }
         scope.launch {
             preferences.saveSession(
                 mediaId = id,

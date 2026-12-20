@@ -288,3 +288,33 @@ data class MediaPermissionState(
     val hasAnyAccess: Boolean get() = audioGranted || videoGranted
     val hasAllAccess: Boolean get() = audioGranted && videoGranted
 }
+
+enum class VideoGestureAction(val label: String) {
+    NONE("Desactivado"),
+    BRIGHTNESS("Brillo"),
+    VOLUME("Volumen"),
+    SEEK_SCRUB("Buscar tiempo"),
+    SEEK_BACK_10("Retroceder 10 s"),
+    SEEK_FWD_10("Avanzar 10 s"),
+    TOGGLE_PLAY_PAUSE("Reproducir / Pausar")
+}
+
+@Immutable
+data class VideoGestureConfig(
+    val leftVertical: VideoGestureAction = VideoGestureAction.BRIGHTNESS,
+    val rightVertical: VideoGestureAction = VideoGestureAction.VOLUME,
+    val horizontalSwipe: VideoGestureAction = VideoGestureAction.SEEK_SCRUB,
+    val doubleTapLeft: VideoGestureAction = VideoGestureAction.SEEK_BACK_10,
+    val doubleTapRight: VideoGestureAction = VideoGestureAction.SEEK_FWD_10,
+    val doubleTapCenter: VideoGestureAction = VideoGestureAction.TOGGLE_PLAY_PAUSE
+)
+
+@Immutable
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val language: String,
+    val detail: String,
+    val isSelected: Boolean
+)

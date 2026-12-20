@@ -128,4 +128,143 @@ object MediaDeleteHelper {
         }.getOrDefault(false)
         !stillPresent
     }
+
+    suspend fun attemptBatchPermanentAudioDelete(
+        context: Context,
+        tracks: List<AudioTrack>
+    ): BatchDeleteOutcome = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext BatchDeleteOutcome.Completed(emptyList(), emptyList())
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (canManageMediaSilently(context)) {
+                val deleted = mutableListOf<AudioTrack>()
+                val failed = mutableListOf<AudioTrack>()
+                tracks.forEach { track ->
+                    val ok = runCatching {
+                        context.contentResolver.delete(track.contentUri, null, null) > 0
+                    }.getOrDefault(false) && verifyUriDeleted(context, track.contentUri)
+                    if (ok) deleted.add(track) else failed.add(track)
+                }
+                if (failed.isEmpty()) {
+                    return@withContext BatchDeleteOutcome.Completed(deleted, emptyList())
+                }
+                return@withContext runCatching {
+                    val pendingIntent = MediaStore.createDeleteRequest(
+                        context.contentResolver,
+                        failed.map { it.contentUri }
+                    )
+                    BatchDeleteOutcome.NeedsIntentSenderApproval(
+                        intentSender = pendingIntent.intentSender,
+                        alreadyDeleted = deleted,
+                        pendingTracks = failed
+                    )
+                }.getOrElse { err ->
+                    if (deleted.isNotEmpty()) {
+                        BatchDeleteOutcome.Completed(deleted, failed)
+                    } else {
+                        BatchDeleteOutcome.Failed(
+                            err.localizedMessage ?: "No se pudo solicitar la eliminación al sistema."
+                        )
+                    }
+                }
+            }
+
+            return@withContext runCatching {
+                val pendingIntent = MediaStore.createDeleteRequest(
+                    context.contentResolver,
+                    tracks.map { it.contentUri }
+                )
+                BatchDeleteOutcome.NeedsIntentSenderApproval(
+                    intentSender = pendingIntent.intentSender,
+                    alreadyDeleted = emptyList(),
+                    pendingTracks = tracks
+                )
+            }.getOrElse { err ->
+                BatchDeleteOutcome.Failed(
+                    err.localizedMessage ?: "No se pudo solicitar la eliminación al sistema."
+                )
+            }
+        }
+
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            val deleted = mutableListOf<AudioTrack>()
+            val remaining = mutableListOf<AudioTrack>()
+            for (index in tracks.indices) {
+                val track = tracks[index]
+                try {
+                    val rows = context.contentResolver.delete(track.contentUri, null, null)
+                    if (rows > 0 && verifyUriDeleted(context, track.contentUri)) {
+                        deleted.add(track)
+                    } else if (verifyUriDeleted(context, track.contentUri)) {
+                        deleted.add(track)
+                    } else {
+                        remaining.add(track)
+                    }
+                } catch (rse: RecoverableSecurityException) {
+                    val pendingAfterThis = tracks.subList(index, tracks.size)
+                    return@withContext BatchDeleteOutcome.NeedsIntentSenderApproval(
+                        intentSender = rse.userAction.actionIntent.intentSender,
+                        alreadyDeleted = deleted,
+                        pendingTracks = pendingAfterThis
+                    )
+                } catch (_: Throwable) {
+                    remaining.add(track)
+                }
+            }
+            return@withContext BatchDeleteOutcome.Completed(deleted, remaining)
+        }
+
+        // Android 8.0 – 9.0 (API 26–28)
+        val hasWrite = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasWrite) {
+            return@withContext BatchDeleteOutcome.NeedsLegacyWritePermission(tracks)
+        }
+
+        val deleted = mutableListOf<AudioTrack>()
+        val failed = mutableListOf<AudioTrack>()
+        val pathsToScan = mutableListOf<String>()
+        tracks.forEach { track ->
+            val ok = try {
+                val rows = context.contentResolver.delete(track.contentUri, null, null)
+                var fileGone = true
+                if (track.filePath.isNotBlank()) {
+                    val diskFile = File(track.filePath)
+                    if (diskFile.exists()) {
+                        fileGone = diskFile.delete()
+                    }
+                    pathsToScan.add(track.filePath)
+                }
+                (rows > 0 || fileGone) && verifyUriDeleted(context, track.contentUri)
+            } catch (_: Throwable) {
+                false
+            }
+            if (ok) deleted.add(track) else failed.add(track)
+        }
+        if (pathsToScan.isNotEmpty()) {
+            MediaScannerConnection.scanFile(context, pathsToScan.toTypedArray(), null, null)
+        }
+        BatchDeleteOutcome.Completed(deleted, failed)
+    }
+}
+
+sealed class BatchDeleteOutcome {
+    data class Completed(
+        val deleted: List<AudioTrack>,
+        val failed: List<AudioTrack>
+    ) : BatchDeleteOutcome()
+
+    data class NeedsIntentSenderApproval(
+        val intentSender: IntentSender,
+        val alreadyDeleted: List<AudioTrack>,
+        val pendingTracks: List<AudioTrack>
+    ) : BatchDeleteOutcome()
+
+    data class NeedsLegacyWritePermission(
+        val tracks: List<AudioTrack>
+    ) : BatchDeleteOutcome()
+
+    data class Failed(val message: String) : BatchDeleteOutcome()
 }

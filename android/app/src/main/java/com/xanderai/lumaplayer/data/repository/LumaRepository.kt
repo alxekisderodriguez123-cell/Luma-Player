@@ -343,6 +343,25 @@ class LumaRepository(
         refreshLibrary()
     }
 
+    suspend fun finalizeTracksDeletion(tracks: List<AudioTrack>) = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext
+        val overrides = database.libraryConfigDao().getOverridesSync().associateBy { it.trackId }
+        val deletedIds = HashSet<Long>(tracks.size)
+        tracks.forEach { track ->
+            deletedIds.add(track.id)
+            database.favoriteDao().removeFavorite(track.id)
+            database.playlistDao().removeTrackFromAllPlaylists(track.id)
+            database.historyDao().deleteEntry(track.id, MediaKind.AUDIO.name)
+            database.queueDao().deleteMediaFromQueue(track.id, MediaKind.AUDIO.name)
+            database.libraryConfigDao().deleteOverride(track.id)
+            database.customOrderDao().deleteItemKey("song_${track.id}")
+            database.backupDao().deleteTrackState(track.id)
+            artworkCacheManager.removeTrackCaches(track.id, overrides[track.id]?.customCoverPath)
+        }
+        _audioTracks.value = _audioTracks.value.filterNot { it.id in deletedIds }
+        refreshLibrary()
+    }
+
     suspend fun toggleFavorite(trackId: Long) {
         val dao = database.favoriteDao()
         if (dao.isFavorite(trackId)) {
@@ -401,6 +420,22 @@ class LumaRepository(
         database.playlistDao().upsertPlaylistTrack(
             PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = nextPos)
         )
+    }
+
+    suspend fun addTracksToPlaylist(playlistId: Long, trackIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (trackIds.isEmpty()) return@withContext
+        val existing = database.playlistDao().getPlaylistTracksSync(playlistId)
+        val existingIds = existing.map { it.trackId }.toMutableSet()
+        var nextPos = (existing.maxOfOrNull { it.position } ?: -1) + 1
+        val dao = database.playlistDao()
+        trackIds.distinct().forEach { trackId ->
+            if (existingIds.add(trackId)) {
+                dao.upsertPlaylistTrack(
+                    PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = nextPos)
+                )
+                nextPos++
+            }
+        }
     }
 
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {

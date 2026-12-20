@@ -1,8 +1,10 @@
 package com.xanderai.lumaplayer.ui.components
 
 import android.graphics.ImageDecoder
+import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Matrix as AndroidMatrix
 import android.graphics.Paint as AndroidPaint
+import android.graphics.Shader as AndroidShader
 import android.graphics.SweepGradient as AndroidSweepGradient
 import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
@@ -101,6 +103,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -137,6 +140,7 @@ import coil.request.ImageRequest
 import coil.size.Scale
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
+import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.VisualizerMode
@@ -221,20 +225,33 @@ fun Modifier.lumaRgbGlowBorder(
     if (!effects.effectiveLighting) return this
 
     val hasArt = dynamicPalette?.hasArtwork == true
-    val targetC0 = if (hasArt) dynamicPalette!!.secondary else palette.accentSecondary
-    val targetC1 = if (hasArt) dynamicPalette!!.primary else Color(0xFF4285F4)
-    val targetC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFF9B72CB)
-    val targetC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFD96570)
+    val rawC0 = if (hasArt) dynamicPalette!!.secondary else palette.accentSecondary
+    val rawC1 = if (hasArt) dynamicPalette!!.primary else Color(0xFF5A9BFF)
+    val rawC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFFA07EE0)
+    val rawC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFE07A94)
 
-    val c0 by animateColorAsState(targetC0, tween(effects.duration(850)), label = "rgb_c0")
-    val c1 by animateColorAsState(targetC1, tween(effects.duration(850)), label = "rgb_c1")
-    val c2 by animateColorAsState(targetC2, tween(effects.duration(850)), label = "rgb_c2")
-    val c3 by animateColorAsState(targetC3, tween(effects.duration(850)), label = "rgb_c3")
+    // Gently temper saturation so light reads as diffused optical luminescence, not a harsh painted outline
+    val temperTarget = if (palette.isDark) Color(0xFFEAF2FF) else Color(0xFFFFFFFF)
+    val temperRatio = if (palette.isDark) 0.14f else 0.24f
+    val targetC0 = lerp(rawC0, temperTarget, temperRatio)
+    val targetC1 = lerp(rawC1, temperTarget, temperRatio * 0.7f)
+    val targetC2 = lerp(rawC2, temperTarget, temperRatio * 0.85f)
+    val targetC3 = lerp(rawC3, temperTarget, temperRatio * 0.9f)
+
+    val c0 by animateColorAsState(targetC0, tween(effects.duration(950)), label = "rgb_c0")
+    val c1 by animateColorAsState(targetC1, tween(effects.duration(950)), label = "rgb_c1")
+    val c2 by animateColorAsState(targetC2, tween(effects.duration(950)), label = "rgb_c2")
+    val c3 by animateColorAsState(targetC3, tween(effects.duration(950)), label = "rgb_c3")
 
     val shouldSpin = animate && effects.effectiveAnimations && !effects.batterySaverMode
     val rotationDeg = if (shouldSpin) {
         val infiniteTransition = rememberInfiniteTransition(label = "luma_rgb_border")
-        val cycleMs = (4200f / effects.transitionSpeed.coerceIn(0.6f, 1.5f)).toInt().coerceIn(2400, 7500)
+        val baseCycle = when (effects.motionIntensity) {
+            MotionIntensity.FULL -> 4800f
+            MotionIntensity.BALANCED -> 6200f
+            MotionIntensity.MINIMAL -> 7800f
+        }
+        val cycleMs = (baseCycle / effects.transitionSpeed.coerceIn(0.6f, 1.5f)).toInt().coerceIn(2800, 9500)
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
@@ -245,65 +262,129 @@ fun Modifier.lumaRgbGlowBorder(
             label = "rgb_angle"
         ).value
     } else {
-        28f
+        32f
     }
 
-    val aMul = alphaMultiplier.coerceIn(0f, 1f)
-    val outerAlpha = (if (palette.isDark) 0.14f else 0.11f) * aMul
-    val midAlpha = (if (palette.isDark) 0.28f else 0.21f) * aMul
-    val borderAlpha = (if (palette.isDark) 0.94f else 0.86f) * aMul
+    val motionGain = when (effects.motionIntensity) {
+        MotionIntensity.FULL -> 1f
+        MotionIntensity.BALANCED -> 0.86f
+        MotionIntensity.MINIMAL -> 0.68f
+    }
+    val aMul = alphaMultiplier.coerceIn(0f, 1f) * motionGain
+    val ambientAlpha = (if (palette.isDark) 0.055f else 0.042f) * aMul
+    val outerAlpha = (if (palette.isDark) 0.115f else 0.088f) * aMul
+    val nearAlpha = (if (palette.isDark) 0.21f else 0.155f) * aMul
+    val innerBounceAlpha = (if (palette.isDark) 0.135f else 0.09f) * aMul
+    val borderAlpha = (if (palette.isDark) 0.72f else 0.64f) * aMul
+    val specularAlpha = (if (palette.isDark) 0.36f else 0.48f) * aMul
 
     return this.drawWithCache {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val radiusPx = cornerRadius.toPx()
-        val borderPx = borderWidth.toPx().coerceAtLeast(1.5f)
+        val borderPx = borderWidth.toPx().coerceAtLeast(1.25f)
         val spreadPx = glowSpread.toPx().coerceAtLeast(4f)
 
+        // Smooth 8-stop chromatic ribbon with interpolated bridges so color transitions never band
+        val b01 = lerp(c0, c1, 0.5f)
+        val b12 = lerp(c1, c2, 0.5f)
+        val b23 = lerp(c2, c3, 0.5f)
+        val b30 = lerp(c3, c0, 0.5f)
         val sweepColors = intArrayOf(
             c0.toArgb(),
+            b01.toArgb(),
             c1.toArgb(),
+            b12.toArgb(),
             c2.toArgb(),
+            b23.toArgb(),
             c3.toArgb(),
+            b30.toArgb(),
             c0.toArgb()
         )
-        val sweepPositions = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
+        val sweepPositions = floatArrayOf(0f, 0.125f, 0.25f, 0.375f, 0.50f, 0.625f, 0.75f, 0.875f, 1f)
         val sweepShader = AndroidSweepGradient(cx, cy, sweepColors, sweepPositions)
         val shaderMatrix = AndroidMatrix()
 
+        val specularShader = AndroidLinearGradient(
+            0f,
+            0f,
+            0f,
+            size.height.coerceAtLeast(1f),
+            intArrayOf(
+                Color.White.copy(alpha = specularAlpha).toArgb(),
+                Color.White.copy(alpha = specularAlpha * 0.18f).toArgb(),
+                Color.Transparent.toArgb(),
+                Color.White.copy(alpha = specularAlpha * 0.24f).toArgb()
+            ),
+            floatArrayOf(0f, 0.28f, 0.62f, 1f),
+            AndroidShader.TileMode.CLAMP
+        )
+
+        val ambientPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.STROKE
+            strokeWidth = spreadPx * 2.1f
+            alpha = (ambientAlpha * 255).toInt().coerceIn(0, 255)
+            shader = sweepShader
+        }
         val outerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             style = AndroidPaint.Style.STROKE
-            strokeWidth = spreadPx * 1.55f
+            strokeWidth = spreadPx * 1.22f
             alpha = (outerAlpha * 255).toInt().coerceIn(0, 255)
             shader = sweepShader
         }
-        val midPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        val nearPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             style = AndroidPaint.Style.STROKE
-            strokeWidth = spreadPx * 0.75f
-            alpha = (midAlpha * 255).toInt().coerceIn(0, 255)
+            strokeWidth = spreadPx * 0.56f
+            alpha = (nearAlpha * 255).toInt().coerceIn(0, 255)
             shader = sweepShader
         }
-        val crispPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        val innerBouncePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             style = AndroidPaint.Style.STROKE
-            strokeWidth = borderPx
+            strokeWidth = (borderPx * 2.6f).coerceAtLeast(4f)
+            alpha = (innerBounceAlpha * 255).toInt().coerceIn(0, 255)
+            shader = sweepShader
+        }
+        val rimPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.STROKE
+            strokeWidth = (borderPx * 0.85f).coerceAtLeast(1.1f)
             alpha = (borderAlpha * 255).toInt().coerceIn(0, 255)
             shader = sweepShader
         }
+        val specularPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.STROKE
+            strokeWidth = (borderPx * 0.58f).coerceAtLeast(0.85f)
+            shader = specularShader
+        }
+
+        val halfStroke = rimPaint.strokeWidth / 2f
+        val innerInset = halfStroke + (borderPx * 0.9f)
+        val ambientOut = borderPx * 0.55f
+        val outerOut = borderPx * 0.2f
 
         onDrawWithContent {
             shaderMatrix.setRotate(rotationDeg, cx, cy)
             sweepShader.setLocalMatrix(shaderMatrix)
 
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                if (spreadPx > 1f) {
+            // 1. Outward optical spill radiating away from the glass rim
+            if (spreadPx > 1f) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
                     native.drawRoundRect(
-                        -borderPx * 0.35f,
-                        -borderPx * 0.35f,
-                        size.width + borderPx * 0.35f,
-                        size.height + borderPx * 0.35f,
-                        radiusPx + borderPx * 0.35f,
-                        radiusPx + borderPx * 0.35f,
+                        -ambientOut,
+                        -ambientOut,
+                        size.width + ambientOut,
+                        size.height + ambientOut,
+                        radiusPx + ambientOut,
+                        radiusPx + ambientOut,
+                        ambientPaint
+                    )
+                    native.drawRoundRect(
+                        -outerOut,
+                        -outerOut,
+                        size.width + outerOut,
+                        size.height + outerOut,
+                        radiusPx + outerOut,
+                        radiusPx + outerOut,
                         outerPaint
                     )
                     native.drawRoundRect(
@@ -313,23 +394,43 @@ fun Modifier.lumaRgbGlowBorder(
                         size.height,
                         radiusPx,
                         radiusPx,
-                        midPaint
+                        nearPaint
                     )
                 }
             }
 
+            // 2. Render actual Liquid Glass surface & content
             drawContent()
 
+            // 3. Soft internal bounce + luminous chromatic rim + specular glass highlight
             drawIntoCanvas { canvas ->
-                val halfStroke = borderPx / 2f
-                canvas.nativeCanvas.drawRoundRect(
+                val native = canvas.nativeCanvas
+                native.drawRoundRect(
+                    innerInset,
+                    innerInset,
+                    size.width - innerInset,
+                    size.height - innerInset,
+                    (radiusPx - innerInset).coerceAtLeast(2f),
+                    (radiusPx - innerInset).coerceAtLeast(2f),
+                    innerBouncePaint
+                )
+                native.drawRoundRect(
                     halfStroke,
                     halfStroke,
                     size.width - halfStroke,
                     size.height - halfStroke,
                     (radiusPx - halfStroke).coerceAtLeast(2f),
                     (radiusPx - halfStroke).coerceAtLeast(2f),
-                    crispPaint
+                    rimPaint
+                )
+                native.drawRoundRect(
+                    halfStroke,
+                    halfStroke,
+                    size.width - halfStroke,
+                    size.height - halfStroke,
+                    (radiusPx - halfStroke).coerceAtLeast(2f),
+                    (radiusPx - halfStroke).coerceAtLeast(2f),
+                    specularPaint
                 )
             }
         }

@@ -81,7 +81,10 @@ import com.xanderai.lumaplayer.data.model.MediaKind
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
 import com.xanderai.lumaplayer.data.preferences.AppSettings
+import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
+import com.xanderai.lumaplayer.data.preferences.ConfigurationProfileStore
 import com.xanderai.lumaplayer.data.repository.BackgroundMediaSaveResult
+import com.xanderai.lumaplayer.data.repository.BatchDeleteOutcome
 import com.xanderai.lumaplayer.data.repository.DeleteMediaOutcome
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.MediaLibraryNotifier
@@ -204,10 +207,16 @@ fun LumaNavHost(
 
     // Permanent deletion states & launchers
     var pendingDeleteTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var pendingBatchDeleteTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    var pendingBatchAlreadyDeleted by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
     var pendingManageMediaTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showManageMediaExplainDialog by remember { mutableStateOf(false) }
     var noticeDialogTitle by remember { mutableStateOf<String?>(null) }
     var noticeDialogMessage by remember { mutableStateOf<String?>(null) }
+
+    // Configuration profiles state
+    var configProfiles by remember { mutableStateOf(ConfigurationProfileStore.loadProfiles(context)) }
+    var activeProfileId by remember { mutableStateOf(ConfigurationProfileStore.getActiveProfileId(context)) }
 
     // Google Drive authorization & backup/restore orchestration
     var pendingDriveAction by remember { mutableStateOf<PendingDriveAction?>(null) }
@@ -307,6 +316,124 @@ fun LumaNavHost(
             showManageMediaExplainDialog = true
         } else {
             proceedSystemDelete(track)
+        }
+    }
+
+    val finishBatchConfirmedDelete: suspend (List<AudioTrack>, List<AudioTrack>) -> Unit = { deleted, failed ->
+        deleted.forEach { track ->
+            app.playbackController.onTrackPermanentlyDeleted(track.id)
+        }
+        if (deleted.isNotEmpty()) {
+            app.repository.finalizeTracksDeletion(deleted)
+        }
+        pendingBatchDeleteTracks = emptyList()
+        pendingBatchAlreadyDeleted = emptyList()
+        noticeDialogTitle = when {
+            deleted.isNotEmpty() && failed.isEmpty() -> "Duplicados eliminados"
+            deleted.isNotEmpty() -> "Eliminación parcial"
+            else -> "No se pudo eliminar"
+        }
+        noticeDialogMessage = when {
+            deleted.isNotEmpty() && failed.isEmpty() ->
+                "Se eliminaron definitivamente ${deleted.size} archivo(s) de audio del dispositivo y se limpiaron sus referencias."
+            deleted.isNotEmpty() ->
+                "Se eliminaron ${deleted.size} archivo(s), pero ${failed.size} no pudieron eliminarse del dispositivo."
+            else ->
+                "El sistema no pudo eliminar los archivos seleccionados."
+        }
+    }
+
+    val proceedBatchDeleteRef = remember { mutableStateOf<(List<AudioTrack>) -> Unit>({}) }
+
+    val batchDeleteIntentSenderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val pending = pendingBatchDeleteTracks
+        val already = pendingBatchAlreadyDeleted
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                val newlyDeleted = mutableListOf<AudioTrack>()
+                val stillPresent = mutableListOf<AudioTrack>()
+                pending.forEach { track ->
+                    if (MediaDeleteHelper.verifyUriDeleted(context, track.contentUri)) {
+                        newlyDeleted.add(track)
+                    } else {
+                        stillPresent.add(track)
+                    }
+                }
+                if (stillPresent.isNotEmpty() && pending.size > 1 && Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                    // On Android 10 RecoverableSecurityException authorizes one item at a time; continue with remaining
+                    pendingBatchAlreadyDeleted = already + newlyDeleted
+                    proceedBatchDeleteRef.value(stillPresent)
+                } else {
+                    finishBatchConfirmedDelete(already + newlyDeleted, stillPresent)
+                }
+            }
+        } else {
+            scope.launch {
+                if (already.isNotEmpty()) {
+                    finishBatchConfirmedDelete(already, pending)
+                } else {
+                    pendingBatchDeleteTracks = emptyList()
+                    pendingBatchAlreadyDeleted = emptyList()
+                }
+            }
+        }
+    }
+
+    val batchLegacyWriteDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val tracksToDelete = pendingBatchDeleteTracks
+        if (granted && tracksToDelete.isNotEmpty()) {
+            proceedBatchDeleteRef.value(tracksToDelete)
+        } else {
+            pendingBatchDeleteTracks = emptyList()
+            pendingBatchAlreadyDeleted = emptyList()
+            noticeDialogTitle = "Permiso requerido"
+            noticeDialogMessage = "Se necesita permiso de escritura en el almacenamiento para eliminar archivos en esta versión de Android."
+        }
+    }
+
+    val proceedBatchDelete: (List<AudioTrack>) -> Unit = { batch ->
+        pendingBatchDeleteTracks = batch
+        scope.launch {
+            when (val outcome = MediaDeleteHelper.attemptBatchPermanentAudioDelete(context, batch)) {
+                is BatchDeleteOutcome.Completed -> {
+                    val allDeleted = pendingBatchAlreadyDeleted + outcome.deleted
+                    finishBatchConfirmedDelete(allDeleted, outcome.failed)
+                }
+                is BatchDeleteOutcome.NeedsIntentSenderApproval -> {
+                    pendingBatchAlreadyDeleted = pendingBatchAlreadyDeleted + outcome.alreadyDeleted
+                    pendingBatchDeleteTracks = outcome.pendingTracks
+                    batchDeleteIntentSenderLauncher.launch(
+                        IntentSenderRequest.Builder(outcome.intentSender).build()
+                    )
+                }
+                is BatchDeleteOutcome.NeedsLegacyWritePermission -> {
+                    pendingBatchDeleteTracks = outcome.tracks
+                    batchLegacyWriteDeleteLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+                is BatchDeleteOutcome.Failed -> {
+                    val already = pendingBatchAlreadyDeleted
+                    if (already.isNotEmpty()) {
+                        finishBatchConfirmedDelete(already, batch)
+                    } else {
+                        pendingBatchDeleteTracks = emptyList()
+                        pendingBatchAlreadyDeleted = emptyList()
+                        noticeDialogTitle = "No se pudo eliminar"
+                        noticeDialogMessage = outcome.message
+                    }
+                }
+            }
+        }
+    }
+    proceedBatchDeleteRef.value = proceedBatchDelete
+
+    val startBatchPermanentDeleteFlow: (List<AudioTrack>) -> Unit = { selectedTracks ->
+        if (selectedTracks.isNotEmpty()) {
+            pendingBatchAlreadyDeleted = emptyList()
+            proceedBatchDelete(selectedTracks)
         }
     }
 
@@ -899,6 +1026,9 @@ fun LumaNavHost(
                             onAddTrackToPlaylist = { pid, tid ->
                                 scope.launch { app.repository.addTrackToPlaylist(pid, tid) }
                             },
+                            onAddTracksToPlaylist = { pid, tids ->
+                                scope.launch { app.repository.addTracksToPlaylist(pid, tids) }
+                            },
                             onRemoveTrackFromPlaylist = { pid, tid ->
                                 scope.launch { app.repository.removeTrackFromPlaylist(pid, tid) }
                             },
@@ -1096,6 +1226,51 @@ fun LumaNavHost(
                             },
                             onSetContinueVideoAudioInBackground = { enabled ->
                                 scope.launch { app.preferences.setContinueVideoAudioInBackground(enabled) }
+                            },
+                            onDeleteDuplicateTracks = { selectedDuplicates ->
+                                startBatchPermanentDeleteFlow(selectedDuplicates)
+                            },
+                            configProfiles = configProfiles,
+                            activeProfileId = activeProfileId,
+                            onCreateProfile = { profileName ->
+                                scope.launch {
+                                    val created = ConfigurationProfileStore.createProfile(context, app.preferences, profileName)
+                                    if (created != null) {
+                                        configProfiles = ConfigurationProfileStore.loadProfiles(context)
+                                        activeProfileId = created.id
+                                        noticeDialogTitle = "Perfil guardado"
+                                        noticeDialogMessage = "Se creó el perfil «${created.name}» con tus ajustes actuales."
+                                    }
+                                }
+                            },
+                            onApplyProfile = { profile ->
+                                scope.launch {
+                                    val ok = ConfigurationProfileStore.applyProfile(context, app.preferences, profile)
+                                    if (ok) {
+                                        activeProfileId = profile.id
+                                        noticeDialogTitle = "Perfil aplicado"
+                                        noticeDialogMessage = "Se aplicó «${profile.name}» correctamente."
+                                    }
+                                }
+                            },
+                            onUpdateProfile = { profileId ->
+                                scope.launch {
+                                    configProfiles = ConfigurationProfileStore.overwriteProfileWithCurrent(
+                                        context,
+                                        app.preferences,
+                                        profileId
+                                    )
+                                    activeProfileId = profileId
+                                    noticeDialogTitle = "Perfil actualizado"
+                                    noticeDialogMessage = "El perfil se actualizó con tu configuración actual."
+                                }
+                            },
+                            onRenameProfile = { profileId, newName ->
+                                configProfiles = ConfigurationProfileStore.renameProfile(context, profileId, newName)
+                            },
+                            onDeleteProfile = { profileId ->
+                                configProfiles = ConfigurationProfileStore.deleteProfile(context, profileId)
+                                activeProfileId = ConfigurationProfileStore.getActiveProfileId(context)
                             }
                         )
                     }
@@ -1192,6 +1367,8 @@ fun LumaNavHost(
                             onSeekTo = { app.playbackController.seekTo(it) },
                             onSeekBy = { app.playbackController.seekBy(it) },
                             onVolumeChange = { app.playbackController.setVolume(it) },
+                            onSetPlaybackSpeed = { speed -> app.playbackController.setPlaybackSpeed(speed) },
+                            onSaveVideoPosition = { app.playbackController.saveCurrentVideoPosition() },
                             resizeOption = settings.videoResizeOption,
                             onCycleResizeOption = {
                                 val entries = VideoResizeOption.entries

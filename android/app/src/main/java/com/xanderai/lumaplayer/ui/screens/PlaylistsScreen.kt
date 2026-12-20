@@ -39,12 +39,17 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
@@ -52,14 +57,18 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,6 +91,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.Playlist
@@ -94,6 +105,7 @@ import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.MiniEqualizerIndicator
 import com.xanderai.lumaplayer.ui.components.PinchZoomOverlayBadge
+import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaPinchToZoom
 import com.xanderai.lumaplayer.ui.components.pinchZoomSurfaceTransform
 import com.xanderai.lumaplayer.ui.components.rememberLazyGridDragReorderState
@@ -130,6 +142,9 @@ fun PlaylistsScreen(
     onDeletePlaylist: (Long) -> Unit,
     onPlayPlaylist: (Playlist, Int) -> Unit,
     onAddTrackToPlaylist: (Long, Long) -> Unit,
+    onAddTracksToPlaylist: (Long, List<Long>) -> Unit = { pid, ids ->
+        ids.forEach { onAddTrackToPlaylist(pid, it) }
+    },
     onRemoveTrackFromPlaylist: (Long, Long) -> Unit,
     onReorderPlaylist: (Long, List<Long>) -> Unit,
     onExportPlaylist: (Playlist, Uri) -> Unit,
@@ -1392,44 +1407,393 @@ fun PlaylistsScreen(
     }
 
     addTrackTargetPlaylist?.let { target ->
-        val available = remember(allTracks, target.tracks) {
-            val existingIds = target.tracks.map { it.id }.toSet()
-            allTracks.filter { it.id !in existingIds }
+        val latestTarget = orderedPlaylists.find { it.id == target.id } ?: target
+        PlaylistSongPickerDialog(
+            playlist = latestTarget,
+            allTracks = allTracks,
+            accentColor = resolvedAccent,
+            onDismiss = { addTrackTargetPlaylist = null },
+            onConfirm = { selectedIds ->
+                if (selectedIds.isNotEmpty()) {
+                    onAddTracksToPlaylist(latestTarget.id, selectedIds)
+                }
+                addTrackTargetPlaylist = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlaylistSongPickerDialog(
+    playlist: Playlist,
+    allTracks: List<AudioTrack>,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    onConfirm: (List<Long>) -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val haptics = rememberLumaHaptics()
+    val listState = rememberLazyListState()
+
+    val existingIds = remember(playlist.tracks) {
+        playlist.tracks.map { it.id }.toSet()
+    }
+    val availableTracks = remember(allTracks, existingIds) {
+        allTracks.filter { it.id !in existingIds }
+    }
+
+    var searchOpen by remember(playlist.id) { mutableStateOf(false) }
+    var searchQuery by remember(playlist.id) { mutableStateOf("") }
+    var selectedIds by remember(playlist.id) { mutableStateOf(setOf<Long>()) }
+
+    val filteredTracks = remember(availableTracks, searchQuery) {
+        if (searchQuery.isBlank()) availableTracks
+        else availableTracks.filter {
+            it.title.contains(searchQuery, ignoreCase = true) ||
+                it.artist.contains(searchQuery, ignoreCase = true) ||
+                it.album.contains(searchQuery, ignoreCase = true)
         }
-        AlertDialog(
-            onDismissRequest = { addTrackTargetPlaylist = null },
-            title = { Text("Añadir a ${target.name}") },
-            text = {
-                if (available.isEmpty()) {
-                    Text("Todas las canciones de tu biblioteca ya están en esta playlist.")
-                } else {
-                    LazyColumn(modifier = Modifier.height(300.dp)) {
-                        items(
-                            items = available,
-                            key = { it.id },
-                            contentType = { "available_track_row" }
-                        ) { track ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onAddTrackToPlaylist(target.id, track.id) }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(track.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(track.artist, fontSize = 12.sp, color = Color.Gray, maxLines = 1)
+    }
+
+    val selectedCount = selectedIds.size
+    val selectionLabel = when (selectedCount) {
+        0 -> if (availableTracks.isEmpty()) "Sin canciones nuevas" else "${availableTracks.size} disponibles"
+        1 -> "1 seleccionada"
+        else -> "$selectedCount seleccionadas"
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.backgroundTop.copy(alpha = 0.98f),
+                            palette.backgroundBottom.copy(alpha = 0.99f)
+                        )
+                    )
+                )
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Volver a la playlist",
+                            tint = palette.textPrimary
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Text(
+                            text = "Añadir a ${playlist.name}",
+                            color = palette.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = selectionLabel,
+                            color = if (selectedCount > 0) accentColor else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (selectedCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (searchOpen && searchQuery.isNotEmpty()) {
+                                searchQuery = ""
+                            } else {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) searchQuery = ""
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (searchOpen) "Cerrar búsqueda" else "Buscar canciones",
+                            tint = if (searchOpen) accentColor else palette.textPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Button(
+                        onClick = {
+                            haptics.click()
+                            val ordered = availableTracks
+                                .filter { it.id in selectedIds }
+                                .map { it.id }
+                            onConfirm(ordered)
+                        },
+                        enabled = selectedCount > 0,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = Color.White,
+                            disabledContainerColor = palette.glassFill,
+                            disabledContentColor = palette.textMuted
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Realizado",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (searchOpen) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp),
+                        placeholder = {
+                            Text(
+                                text = "Buscar por título, artista o álbum",
+                                color = palette.textMuted
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = accentColor
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Limpiar búsqueda",
+                                        tint = palette.textSecondary
+                                    )
                                 }
-                                Icon(Icons.Rounded.Add, contentDescription = "Añadir")
+                            }
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accentColor.copy(alpha = 0.85f),
+                            unfocusedBorderColor = palette.glassStroke,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary,
+                            focusedContainerColor = palette.glassFill,
+                            unfocusedContainerColor = palette.glassFill,
+                            cursorColor = accentColor
+                        )
+                    )
+                }
+
+                if (filteredTracks.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (searchQuery.isBlank()) {
+                                "Canciones (${filteredTracks.size})"
+                            } else {
+                                "Coincidencias (${filteredTracks.size})"
+                            },
+                            color = palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val allFilteredSelected = filteredTracks.all { it.id in selectedIds }
+                            TextButton(
+                                onClick = {
+                                    haptics.tick()
+                                    selectedIds = if (allFilteredSelected) {
+                                        selectedIds - filteredTracks.map { it.id }.toSet()
+                                    } else {
+                                        selectedIds + filteredTracks.map { it.id }.toSet()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (allFilteredSelected) "Quitar visibles" else "Seleccionar visibles",
+                                    color = accentColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (selectedCount > 0) {
+                                TextButton(
+                                    onClick = {
+                                        haptics.tick()
+                                        selectedIds = emptySet()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Limpiar",
+                                        color = palette.textSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { addTrackTargetPlaylist = null }) { Text("Listo") }
+
+                if (availableTracks.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Todas las canciones de tu biblioteca ya están en esta playlist.",
+                            color = palette.textSecondary,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else if (filteredTracks.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No se encontraron canciones para «$searchQuery».",
+                            color = palette.textSecondary,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = filteredTracks,
+                            key = { "picker_track_${it.id}" },
+                            contentType = { "picker_track_row" }
+                        ) { track ->
+                            val isSelected = track.id in selectedIds
+                            LiquidGlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 18.dp,
+                                tier = if (isSelected) LumaGlassTier.PRIMARY else LumaGlassTier.SECONDARY,
+                                borderColor = if (isSelected) accentColor.copy(alpha = 0.7f) else null,
+                                onClick = {
+                                    haptics.tick()
+                                    selectedIds = if (isSelected) {
+                                        selectedIds - track.id
+                                    } else {
+                                        selectedIds + track.id
+                                    }
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSelected) accentColor else Color.Transparent
+                                            )
+                                            .border(
+                                                width = 1.8.dp,
+                                                color = if (isSelected) accentColor else palette.textMuted.copy(alpha = 0.75f),
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Seleccionada",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    ArtworkThumbnail(
+                                        artUri = track.albumArtUri,
+                                        title = track.title,
+                                        modifier = Modifier.size(48.dp),
+                                        cornerRadius = 12.dp,
+                                        targetSizeDp = 48.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            color = if (isSelected) accentColor else palette.textPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val subtitle = buildString {
+                                            append(track.artist.ifBlank { "Artista desconocido" })
+                                            if (track.album.isNotBlank() && track.album != track.artist) {
+                                                append(" · ")
+                                                append(track.album)
+                                            }
+                                        }
+                                        Text(
+                                            text = subtitle,
+                                            color = palette.textSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = formatDuration(track.durationMs),
+                                        color = palette.textMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-        )
+        }
     }
 }
 

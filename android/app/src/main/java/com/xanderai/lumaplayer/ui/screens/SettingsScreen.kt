@@ -11,14 +11,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -30,11 +35,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -44,6 +52,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.FolderOff
@@ -64,6 +73,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Sync
@@ -77,6 +87,10 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -109,6 +123,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
@@ -117,6 +133,7 @@ import com.xanderai.lumaplayer.data.backup.BackupUiState
 import com.xanderai.lumaplayer.data.backup.RemoteBackupSummary
 import com.xanderai.lumaplayer.data.backup.SyncOperationType
 import com.xanderai.lumaplayer.data.model.AccentPreset
+import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DuplicateGroup
 import com.xanderai.lumaplayer.data.model.GestureSensitivity
@@ -129,6 +146,7 @@ import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.model.YouTubeFallbackSearchMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
+import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.ScanSummary
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
@@ -235,7 +253,15 @@ fun SettingsScreen(
     onSetYouTubeFallbackMode: (YouTubeFallbackSearchMode) -> Unit = {},
     onSetContinueVideoAudioInBackground: (Boolean) -> Unit = {},
     notificationsPermissionGranted: Boolean = true,
-    onRequestNotificationPermission: () -> Unit = {}
+    onRequestNotificationPermission: () -> Unit = {},
+    onDeleteDuplicateTracks: (List<AudioTrack>) -> Unit = {},
+    configProfiles: List<ConfigurationProfile> = emptyList(),
+    activeProfileId: String? = null,
+    onCreateProfile: (String) -> Unit = {},
+    onApplyProfile: (ConfigurationProfile) -> Unit = {},
+    onUpdateProfile: (String) -> Unit = {},
+    onRenameProfile: (String, String) -> Unit = { _, _ -> },
+    onDeleteProfile: (String) -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
     val haptics = rememberLumaHaptics()
@@ -247,6 +273,9 @@ fun SettingsScreen(
     var showQueueBehaviorDialog by remember { mutableStateOf(false) }
     var showDuplicatesDialog by remember { mutableStateOf(false) }
     var showExcludedDialog by remember { mutableStateOf(false) }
+    var showCreateProfileDialog by remember { mutableStateOf(false) }
+    var renameProfileTarget by remember { mutableStateOf<ConfigurationProfile?>(null) }
+    var deleteProfileTarget by remember { mutableStateOf<ConfigurationProfile?>(null) }
     var showRestorePickerDialog by remember { mutableStateOf(false) }
     var showUnlinkConfirmDialog by remember { mutableStateOf(false) }
     var selectedBackupForConfirm by remember { mutableStateOf<RemoteBackupSummary?>(null) }
@@ -295,9 +324,11 @@ fun SettingsScreen(
             add(SettingsSearchEntry("sleep_timer", "Reproducción y Letras", "Temporizador de apagado", "Detener reproducción automáticamente", "temporizador dormir sleep timer minutos", "sec_playback") { showTimerDialog = true })
             add(SettingsSearchEntry("queue_behavior", "Reproducción y Letras", "Comportamiento de la cola", "Lista completa o pista individual", "cola lista individual queue", "sec_playback") { showQueueBehaviorDialog = true })
             add(SettingsSearchEntry("library_scan", "Biblioteca", "Escaneo, permisos y caché", "Escanear biblioteca, carpetas excluidas y caché ID3", "escanear permisos duplicados excluidas cache id3 biblioteca", "sec_library"))
+            add(SettingsSearchEntry("duplicates", "Biblioteca", "Canciones duplicadas", "Inspeccionar grupos y eliminar copias de forma segura", "duplicadas copias repetidas limpiar eliminar espacio", "sec_library") { showDuplicatesDialog = true })
             if (MediaDeleteHelper.canOfferManageMediaSetting()) {
                 add(SettingsSearchEntry("manage_media", "Biblioteca", "Gestión multimedia directa", "Permiso directo para eliminar pistas", "eliminar gestion directa android permiso", "sec_library"))
             }
+            add(SettingsSearchEntry("config_profiles", "Perfiles", "Perfiles de configuración", "Guardar, cambiar, renombrar o eliminar perfiles personalizados", "perfiles ajustes configuracion guardar cambiar presets tema", "sec_profiles"))
             add(SettingsSearchEntry("backup_drive", "Copia de seguridad", "Google Drive y cuenta", "Vincular Google, copia automática y restaurar", "google drive copia backup restaurar wifi frecuencia cuenta", "sec_backup"))
             add(SettingsSearchEntry("youtube_fallback", "YouTube", "Búsqueda alternativa en YouTube", "Confirmar o buscar automáticamente cuando no hay resultados locales", "youtube online busqueda alternativa", "sec_youtube"))
             add(SettingsSearchEntry("equalizer", "Audio", "Ecualizador y efectos 3D", "Ecualizador de 10 bandas, graves y virtualizador", "ecualizador bandas graves bass boost 3d audio", "sec_audio") { onOpenEqualizer() })
@@ -1238,6 +1269,183 @@ fun SettingsScreen(
             }
         }
 
+        // 4A. PERFILES DE CONFIGURACIÓN
+        SectionLabel("Perfiles de configuración")
+
+        val highlightProfiles = highlightedTargetKey == "sec_profiles"
+        LiquidGlassCard(
+            cornerRadius = 22.dp,
+            tier = LumaGlassTier.CARD,
+            modifier = Modifier
+                .bringIntoViewRequester(requesterFor("sec_profiles"))
+                .lumaRgbGlowBorder(
+                    enabled = highlightProfiles,
+                    cornerRadius = 22.dp,
+                    borderWidth = 2.4.dp
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = null,
+                            tint = palette.accentSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Perfiles guardados",
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (configProfiles.isEmpty()) {
+                                    "Guarda combinaciones de tema, efectos y ecualizador"
+                                } else {
+                                    "${configProfiles.size} perfil(es) disponibles"
+                                },
+                                color = palette.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            haptics.tick()
+                            showCreateProfileDialog = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accentPrimary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Guardar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (configProfiles.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        configProfiles.forEach { profile ->
+                            val isActive = profile.id == activeProfileId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isActive) palette.accentSecondary.copy(alpha = 0.16f)
+                                        else palette.glassFill
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isActive) palette.accentSecondary.copy(alpha = 0.55f) else palette.glassStroke,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        haptics.click()
+                                        onApplyProfile(profile)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = profile.name,
+                                            color = palette.textPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isActive) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Perfil activo",
+                                                tint = palette.accentSecondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isActive) "Activo · ${formatBackupDate(profile.updatedAtMs)}"
+                                        else "Toca para aplicar · ${formatBackupDate(profile.updatedAtMs)}",
+                                        color = palette.textSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        haptics.tick()
+                                        onUpdateProfile(profile.id)
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Save,
+                                        contentDescription = "Actualizar con ajustes actuales",
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        haptics.tick()
+                                        renameProfileTarget = profile
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Renombrar perfil",
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        haptics.tick()
+                                        deleteProfileTarget = profile
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Eliminar perfil",
+                                        tint = Color(0xFFFF6B6B),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 4B. COPIA DE SEGURIDAD Y CUENTA (GOOGLE DRIVE)
         SectionLabel("Copia de seguridad y cuenta")
 
@@ -1985,30 +2193,59 @@ fun SettingsScreen(
     }
 
     if (showDuplicatesDialog) {
+        DuplicatesManagerDialog(
+            duplicates = duplicates,
+            onDismiss = { showDuplicatesDialog = false },
+            onConfirmDelete = { tracksToDelete ->
+                showDuplicatesDialog = false
+                if (tracksToDelete.isNotEmpty()) {
+                    onDeleteDuplicateTracks(tracksToDelete)
+                }
+            }
+        )
+    }
+
+    if (showCreateProfileDialog) {
+        ProfileNameDialog(
+            title = "Nuevo perfil de configuración",
+            initialName = "",
+            onDismiss = { showCreateProfileDialog = false },
+            onConfirm = { name ->
+                onCreateProfile(name)
+                showCreateProfileDialog = false
+            }
+        )
+    }
+
+    renameProfileTarget?.let { profile ->
+        ProfileNameDialog(
+            title = "Renombrar perfil",
+            initialName = profile.name,
+            onDismiss = { renameProfileTarget = null },
+            onConfirm = { newName ->
+                onRenameProfile(profile.id, newName)
+                renameProfileTarget = null
+            }
+        )
+    }
+
+    deleteProfileTarget?.let { profile ->
         AlertDialog(
-            onDismissRequest = { showDuplicatesDialog = false },
-            title = { Text("Posibles archivos duplicados") },
-            text = {
-                if (duplicates.isEmpty()) {
-                    Text("No se detectaron canciones duplicadas en tu biblioteca.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        duplicates.take(8).forEach { group ->
-                            val first = group.tracks.first()
-                            Column {
-                                Text("${first.title} — ${first.artist}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(
-                                    "${group.tracks.size} copias · ${formatDuration(first.durationMs)}",
-                                    fontSize = 12.sp,
-                                    color = Color.Gray
-                                )
-                            }
-                        }
+            onDismissRequest = { deleteProfileTarget = null },
+            title = { Text("Eliminar perfil") },
+            text = { Text("¿Deseas eliminar el perfil «${profile.name}»? Tus ajustes actuales no cambiarán.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteProfile(profile.id)
+                        deleteProfileTarget = null
                     }
+                ) {
+                    Text("Eliminar", color = Color(0xFFFF6B6B))
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showDuplicatesDialog = false }) { Text("Cerrar") }
+            dismissButton = {
+                TextButton(onClick = { deleteProfileTarget = null }) { Text("Cancelar") }
             }
         )
     }
@@ -2394,3 +2631,426 @@ private fun SettingsNavRow(
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
     }
 }
+
+@Composable
+private fun ProfileNameDialog(
+    title: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text("Ej. Noche, Coche, Máxima calidad") }
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty()) onConfirm(trimmed)
+                }
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+private fun DuplicatesManagerDialog(
+    duplicates: List<DuplicateGroup>,
+    onDismiss: () -> Unit,
+    onConfirmDelete: (List<AudioTrack>) -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val haptics = rememberLumaHaptics()
+    var selectedIds by remember(duplicates) { mutableStateOf(setOf<Long>()) }
+    var showConfirmAlert by remember { mutableStateOf(false) }
+
+    val allTracksById = remember(duplicates) {
+        duplicates.flatMap { it.tracks }.associateBy { it.id }
+    }
+    val selectedTracks = remember(selectedIds, allTracksById) {
+        selectedIds.mapNotNull { allTracksById[it] }
+    }
+    val totalSelectedBytes = remember(selectedTracks) {
+        selectedTracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    }
+    val groupsWithAllSelected = remember(duplicates, selectedIds) {
+        duplicates.count { group ->
+            group.tracks.isNotEmpty() && group.tracks.all { it.id in selectedIds }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.backgroundTop.copy(alpha = 0.98f),
+                            palette.backgroundBottom.copy(alpha = 0.99f)
+                        )
+                    )
+                )
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cerrar",
+                            tint = palette.textPrimary
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Canciones duplicadas",
+                            color = palette.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (duplicates.isEmpty()) {
+                                "Sin grupos detectados"
+                            } else {
+                                "${duplicates.size} grupo(s) · selecciona qué copias eliminar"
+                            },
+                            color = palette.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (selectedIds.isNotEmpty()) {
+                        TextButton(onClick = { selectedIds = emptySet() }) {
+                            Text("Limpiar", color = palette.textSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (duplicates.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No se detectaron canciones duplicadas en tu biblioteca.",
+                            color = palette.textSecondary,
+                            fontSize = 15.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = duplicates,
+                            key = { "dup_group_${it.signature}" }
+                        ) { group ->
+                            val first = group.tracks.first()
+                            val allInGroupSelected = group.tracks.all { it.id in selectedIds }
+                            val bestBitrate = group.tracks.maxOfOrNull { it.bitrateKbps } ?: 0
+                            val distinctBitrates = group.tracks.map { it.bitrateKbps }.distinct().size > 1
+                            val newestMod = group.tracks.maxOfOrNull { it.dateModifiedSec } ?: 0L
+                            val distinctDates = group.tracks.map { it.dateModifiedSec }.distinct().size > 1
+
+                            LiquidGlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 20.dp,
+                                tier = LumaGlassTier.CARD,
+                                borderColor = if (allInGroupSelected) Color(0xFFFF8A5B).copy(alpha = 0.78f) else null
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = first.title.ifBlank { "Sin título" },
+                                            color = palette.textPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${first.artist.ifBlank { "Artista desconocido" }} · ${group.tracks.size} copias · ${formatDuration(first.durationMs)}",
+                                            color = palette.textSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    if (allInGroupSelected) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0xFFFF8A5B).copy(alpha = 0.16f))
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.WarningAmber,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFFB27D),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Seleccionaste todas las copias de este grupo.",
+                                                color = palette.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+
+                                    group.tracks.forEach { track ->
+                                        val isChecked = track.id in selectedIds
+                                        val isHighestBitrate = distinctBitrates && track.bitrateKbps > 0 && track.bitrateKbps == bestBitrate
+                                        val isNewest = distinctDates && track.dateModifiedSec > 0L && track.dateModifiedSec == newestMod
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    if (isChecked) Color(0xFFFF6B6B).copy(alpha = 0.13f)
+                                                    else palette.glassFill
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (isChecked) Color(0xFFFF6B6B).copy(alpha = 0.55f) else palette.glassStroke,
+                                                    shape = RoundedCornerShape(14.dp)
+                                                )
+                                                .clickable {
+                                                    haptics.tick()
+                                                    selectedIds = if (isChecked) {
+                                                        selectedIds - track.id
+                                                    } else {
+                                                        selectedIds + track.id
+                                                    }
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Checkbox(
+                                                checked = isChecked,
+                                                onCheckedChange = { checked ->
+                                                    haptics.tick()
+                                                    selectedIds = if (checked) {
+                                                        selectedIds + track.id
+                                                    } else {
+                                                        selectedIds - track.id
+                                                    }
+                                                },
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = Color(0xFFFF6B6B),
+                                                    checkmarkColor = Color.White,
+                                                    uncheckedColor = palette.textMuted
+                                                )
+                                            )
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(top = 6.dp, end = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = buildString {
+                                                        append(track.title.ifBlank { "Sin título" })
+                                                        if (track.album.isNotBlank()) {
+                                                            append(" · ")
+                                                            append(track.album)
+                                                        }
+                                                    },
+                                                    color = palette.textPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val metaLine = buildString {
+                                                    append(formatDuration(track.durationMs))
+                                                    append(" · ")
+                                                    append(formatBackupBytes(track.sizeBytes))
+                                                    if (track.bitrateKbps > 0) {
+                                                        append(" · ")
+                                                        append("${track.bitrateKbps} kbps")
+                                                    }
+                                                    if (track.mimeType.isNotBlank()) {
+                                                        append(" · ")
+                                                        append(track.mimeType.substringAfterLast('/').uppercase(Locale.ROOT))
+                                                    }
+                                                }
+                                                Text(
+                                                    text = metaLine,
+                                                    color = palette.textSecondary,
+                                                    fontSize = 11.sp
+                                                )
+                                                if (track.dateModifiedSec > 0L) {
+                                                    Text(
+                                                        text = "Modificado: ${formatBackupDate(track.dateModifiedSec * 1000L)}",
+                                                        color = palette.textMuted,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                                Text(
+                                                    text = track.filePath.ifBlank { track.contentUri.toString() },
+                                                    color = palette.textMuted,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (isHighestBitrate || isNewest) {
+                                                    val hint = buildString {
+                                                        if (isHighestBitrate) append("Mayor calidad")
+                                                        if (isHighestBitrate && isNewest) append(" · ")
+                                                        if (isNewest) append("Más reciente")
+                                                    }
+                                                    Text(
+                                                        text = hint,
+                                                        color = palette.accentSecondary,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Action Bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.backgroundBottom.copy(alpha = 0.94f))
+                            .border(
+                                width = 0.75.dp,
+                                color = palette.glassStroke
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (selectedTracks.isEmpty()) {
+                                        "Ningún archivo seleccionado"
+                                    } else {
+                                        "${selectedTracks.size} seleccionado(s)"
+                                    },
+                                    color = palette.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (selectedTracks.isEmpty()) {
+                                        "Marca solo las copias que quieras borrar"
+                                    } else {
+                                        "Liberará aprox. ${formatBackupBytes(totalSelectedBytes)}"
+                                    },
+                                    color = palette.textSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Button(
+                                onClick = {
+                                    haptics.click()
+                                    showConfirmAlert = true
+                                },
+                                enabled = selectedTracks.isNotEmpty(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD94A4A),
+                                    contentColor = Color.White,
+                                    disabledContainerColor = palette.glassFill,
+                                    disabledContentColor = palette.textMuted
+                                )
+                            ) {
+                                Text(
+                                    text = if (selectedTracks.isEmpty()) "Eliminar" else "Eliminar (${selectedTracks.size})",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showConfirmAlert && selectedTracks.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showConfirmAlert = false },
+            title = { Text("Confirmar eliminación") },
+            text = {
+                Text(
+                    buildString {
+                        append("Se eliminarán definitivamente ${selectedTracks.size} archivo(s) de audio ")
+                        append("(${formatBackupBytes(totalSelectedBytes)}) del dispositivo y se limpiarán sus referencias en playlists, favoritos e historial.")
+                        if (groupsWithAllSelected > 0) {
+                            append("\n\nAviso: en $groupsWithAllSelected grupo(s) seleccionaste todas las copias disponibles.")
+                        }
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmAlert = false
+                        onConfirmDelete(selectedTracks)
+                    }
+                ) {
+                    Text("Eliminar definitivamente", color = Color(0xFFFF6B6B))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmAlert = false }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
