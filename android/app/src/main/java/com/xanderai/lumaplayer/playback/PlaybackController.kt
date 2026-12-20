@@ -179,7 +179,19 @@ class PlaybackController(
         scope.launch {
             runCatching {
                 val token = SessionToken(context, ComponentName(context, LumaMediaService::class.java))
-                val controller = MediaController.Builder(context, token).buildAsync().await()
+                val controller = MediaController.Builder(context, token)
+                    .setListener(object : MediaController.Listener {
+                        override fun onDisconnected(controller: MediaController) {
+                            if (mediaController === controller) {
+                                mediaController = null
+                            }
+                            _uiState.update {
+                                it.copy(isPlaying = false, hasActivePlaybackSession = false)
+                            }
+                        }
+                    })
+                    .buildAsync()
+                    .await()
                 mediaController = controller
                 attachListener(controller)
                 restoreLastSessionIfNeeded(controller)
@@ -504,6 +516,7 @@ class PlaybackController(
                 currentSubtitle = "",
                 currentReplayGainDb = null,
                 isPlaying = false,
+                hasActivePlaybackSession = false,
                 positionMs = 0L,
                 durationMs = 0L
             )
@@ -546,6 +559,7 @@ class PlaybackController(
                     currentArtUri = null,
                     currentContentUri = null,
                     isPlaying = false,
+                    hasActivePlaybackSession = false,
                     positionMs = 0L,
                     durationMs = 0L
                 )
@@ -752,7 +766,13 @@ class PlaybackController(
                     if (active.isPlaying) active.pause()
                 }
             }
-            _uiState.update { it.copy(videoMinimizedToAudio = false, isPlaying = false) }
+            _uiState.update {
+                it.copy(
+                    videoMinimizedToAudio = false,
+                    isPlaying = false,
+                    hasActivePlaybackSession = false
+                )
+            }
             persistSessionSnapshot()
         }
     }
@@ -897,6 +917,7 @@ class PlaybackController(
                     val dur = (p.duration.takeIf { it > 0 } ?: _uiState.value.durationMs).coerceAtLeast(0L)
                     val pos = p.currentPosition.coerceAtLeast(0L)
                     val playing = p.isPlaying
+                    val activeSession = computeMedia3ActiveSessionPlaying(p)
                     val queueIdx = p.currentMediaItemIndex
 
                     // Apply configured crossfade tail near end of audio track
@@ -922,12 +943,14 @@ class PlaybackController(
 
                     val currentState = _uiState.value
                     if (currentState.isPlaying != playing ||
+                        currentState.hasActivePlaybackSession != activeSession ||
                         currentState.durationMs != dur ||
                         currentState.currentQueueIndex != queueIdx
                     ) {
                         _uiState.update {
                             it.copy(
                                 isPlaying = playing,
+                                hasActivePlaybackSession = activeSession,
                                 durationMs = dur,
                                 currentQueueIndex = queueIdx
                             )
@@ -944,6 +967,18 @@ class PlaybackController(
         }
     }
 
+    private fun computeMedia3ActiveSessionPlaying(player: Player): Boolean {
+        val state = player.playbackState
+        val hasItem = player.currentMediaItem != null && player.mediaItemCount > 0
+        val notStoppedOrEnded = state != Player.STATE_IDLE && state != Player.STATE_ENDED
+        val activeTransport = player.isPlaying || (
+            state == Player.STATE_BUFFERING &&
+                player.playWhenReady &&
+                player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        )
+        return hasItem && notStoppedOrEnded && activeTransport
+    }
+
     private fun syncFromPlayer(player: Player) {
         val currentItem = player.currentMediaItem
         val extras = currentItem?.mediaMetadata?.extras
@@ -953,6 +988,7 @@ class PlaybackController(
         val queueItem = _uiState.value.queue.getOrNull(player.currentMediaItemIndex)
         val pos = player.currentPosition.coerceAtLeast(0L)
         val dur = (player.duration.takeIf { it > 0 } ?: queueItem?.durationMs ?: 0L).coerceAtLeast(0L)
+        val activeSession = computeMedia3ActiveSessionPlaying(player)
 
         _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
 
@@ -967,6 +1003,7 @@ class PlaybackController(
                 currentArtUri = currentItem?.mediaMetadata?.artworkUri ?: queueItem?.artUri,
                 currentContentUri = currentItem?.localConfiguration?.uri ?: queueItem?.contentUri,
                 isPlaying = player.isPlaying,
+                hasActivePlaybackSession = activeSession,
                 positionMs = pos,
                 durationMs = dur,
                 currentQueueIndex = player.currentMediaItemIndex,

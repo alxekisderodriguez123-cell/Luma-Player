@@ -1705,12 +1705,14 @@ fun LumaNavHost(
                     }
                 }
                 if (!isFullscreenVideoRoute && currentRoute != "splash") {
+                    val isEdgeSessionActive = playbackState.hasActivePlaybackSession &&
+                        playbackState.currentMediaId != null
                     val wantEdgeAudio = effects.effectiveGlassMode == LiquidGlassMode.FULL &&
                         effects.effectiveVisualizer &&
-                        playbackState.isPlaying
+                        isEdgeSessionActive
                     LiveGoogleRgbEdgeHalo(
                         dynamicPalette = dynamicPalette,
-                        isPlaying = playbackState.isPlaying,
+                        isPlaying = isEdgeSessionActive,
                         wantAudioPulse = wantEdgeAudio,
                         visualizerFrameFlow = app.audioSpectrumSink.visualizerFrame,
                         onSetConsumerActive = { active ->

@@ -2996,9 +2996,9 @@ private fun TrackRow(
                         enabled = true,
                         cornerRadius = 16.dp,
                         borderWidth = 1.6.dp,
-                        glowSpread = 5.dp,
+                        glowSpread = 14.dp,
                         animate = isActivelyPlaying,
-                        alphaMultiplier = 0.72f
+                        alphaMultiplier = if (isActivelyPlaying) 1.12f else 0.72f
                     )
                 } else if (isDragging) {
                     Modifier.border(
@@ -3278,9 +3278,9 @@ private fun SongVerticalStackCard(
                         enabled = true,
                         cornerRadius = 24.dp,
                         borderWidth = 1.8.dp,
-                        glowSpread = 6.dp,
+                        glowSpread = 15.dp,
                         animate = isActivelyPlaying,
-                        alphaMultiplier = 0.78f
+                        alphaMultiplier = if (isActivelyPlaying) 1.12f else 0.74f
                     )
                 } else {
                     Modifier.border(

@@ -17,6 +17,7 @@ import android.view.View
 import android.widget.ImageView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -241,13 +242,13 @@ fun Modifier.lumaRgbGlowBorder(
     val isLight = glassMode == LiquidGlassMode.LIGHT
 
     val hasArt = dynamicPalette?.hasArtwork == true
-    val rawC0 = if (hasArt) dynamicPalette!!.secondary else palette.accentSecondary
+    val rawC0 = if (hasArt) dynamicPalette!!.secondary else lerp(palette.accentSecondary, Color(0xFF00E5FF), 0.72f)
     val rawC1 = if (hasArt) dynamicPalette!!.primary else Color(0xFF4285F4)
-    val rawC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFF9C6BFF)
-    val rawC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFEA4335)
+    val rawC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFFC05CFF)
+    val rawC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFFF4D8D)
 
     val temperTarget = if (palette.isDark) Color(0xFFEAF4FF) else Color.White
-    val temperRatio = if (palette.isDark) 0.14f else 0.24f
+    val temperRatio = if (palette.isDark) 0.04f else 0.10f
     val c0 by animateColorAsState(lerp(rawC0, temperTarget, temperRatio), tween(effects.duration(950)), label = "rgb_c0")
     val c1 by animateColorAsState(lerp(rawC1, temperTarget, temperRatio * 0.7f), tween(effects.duration(950)), label = "rgb_c1")
     val c2 by animateColorAsState(lerp(rawC2, temperTarget, temperRatio * 0.85f), tween(effects.duration(950)), label = "rgb_c2")
@@ -272,12 +273,12 @@ fun Modifier.lumaRgbGlowBorder(
     }
 
     val motionGain = when (glassMode) {
-        LiquidGlassMode.FULL -> 1.0f
-        LiquidGlassMode.BALANCED -> 0.72f
-        LiquidGlassMode.LIGHT -> 0.40f
+        LiquidGlassMode.FULL -> 1.08f
+        LiquidGlassMode.BALANCED -> 0.80f
+        LiquidGlassMode.LIGHT -> 0.48f
         LiquidGlassMode.OFF -> 0f
     }
-    val intensity = (alphaMultiplier.coerceIn(0f, 1f) * motionGain * (if (palette.isDark) 0.92f else 0.68f)).coerceIn(0f, 1f)
+    val intensity = (alphaMultiplier.coerceIn(0f, 1.25f) * motionGain * (if (palette.isDark) 1.02f else 0.80f)).coerceIn(0f, 1.25f)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     val cardGlowShader = remember {
@@ -292,7 +293,7 @@ fun Modifier.lumaRgbGlowBorder(
             val w = size.width.coerceAtLeast(1f)
             val h = size.height.coerceAtLeast(1f)
             val rPx = cornerRadius.toPx().coerceAtLeast(1f)
-            val falloffPx = glowSpread.toPx().coerceAtLeast(8f) * 1.45f
+            val falloffPx = glowSpread.toPx().coerceAtLeast(10f) * 1.65f
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && cardGlowShader != null) {
                 val brush = ShaderBrush(cardGlowShader)
@@ -315,36 +316,39 @@ fun Modifier.lumaRgbGlowBorder(
                     drawContent()
                     val cx = w * 0.5f
                     val cy = h * 0.5f
-                    val orbitX = w * 0.44f
+                    val orbitX = w * 0.46f
                     val orbitY = h * 0.44f
-                    val r0 = maxOf(w, h) * 0.58f
-                    val bloomA = 0.24f * intensity
+                    val r0 = (minOf(w, h) * 0.92f).coerceAtLeast(88f)
+                    val bloomA = (0.38f * intensity).coerceIn(0f, 0.62f)
 
                     val p0 = Offset(cx + cos(phaseRad) * orbitX, cy + sin(phaseRad) * orbitY)
                     val p1 = Offset(cx + cos(phaseRad + 1.57f) * orbitX, cy + sin(phaseRad + 1.57f) * orbitY)
                     val p2 = Offset(cx + cos(phaseRad + 3.14f) * orbitX, cy + sin(phaseRad + 3.14f) * orbitY)
                     val p3 = Offset(cx + cos(phaseRad + 4.71f) * orbitX, cy + sin(phaseRad + 4.71f) * orbitY)
 
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(c0.copy(alpha = bloomA), Color.Transparent), p0, r0),
-                        radius = r0,
-                        center = p0
+                    val pools = listOf(
+                        Triple(c0, p0, 1.0f),
+                        Triple(c1, p1, 0.94f),
+                        Triple(c2, p2, 0.90f),
+                        Triple(c3, p3, 0.86f)
                     )
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(c1.copy(alpha = bloomA * 0.9f), Color.Transparent), p1, r0),
-                        radius = r0,
-                        center = p1
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(c2.copy(alpha = bloomA * 0.85f), Color.Transparent), p2, r0),
-                        radius = r0,
-                        center = p2
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(c3.copy(alpha = bloomA * 0.8f), Color.Transparent), p3, r0),
-                        radius = r0,
-                        center = p3
-                    )
+                    pools.forEach { (col, center, mul) ->
+                        val a = (bloomA * mul).coerceIn(0f, 0.62f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to col.copy(alpha = a),
+                                    0.42f to col.copy(alpha = a * 0.48f),
+                                    0.78f to col.copy(alpha = a * 0.12f),
+                                    1.0f to Color.Transparent
+                                ),
+                                center = center,
+                                radius = r0
+                            ),
+                            radius = r0,
+                            center = center
+                        )
+                    }
                 }
             }
         }
@@ -370,6 +374,21 @@ fun GoogleRgbEdgeHalo(
     val palette = LocalLumaPalette.current
     val glassMode = effects.effectiveGlassMode
     if (glassMode == LiquidGlassMode.OFF || !effects.effectiveLighting) return
+
+    // Progressive smooth fade driven exclusively by active Media3 playback session
+    val fadeSpec = if (isPlaying) {
+        tween<Float>(durationMillis = effects.duration(520), easing = FastOutSlowInEasing)
+    } else {
+        tween<Float>(durationMillis = effects.duration(620), easing = FastOutSlowInEasing)
+    }
+    val activeVisibility by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = fadeSpec,
+        label = "edge_halo_visibility"
+    )
+
+    // Strictly zero rendering, shader work, or infinite animation loops when paused/stopped
+    if (!isPlaying && activeVisibility <= 0.002f) return
 
     val isFull = glassMode == LiquidGlassMode.FULL
     val isLight = glassMode == LiquidGlassMode.LIGHT
@@ -429,13 +448,13 @@ fun GoogleRgbEdgeHalo(
     )
 
     val modeGain = when (glassMode) {
-        LiquidGlassMode.FULL -> if (isPlaying) 0.94f else 0.72f
-        LiquidGlassMode.BALANCED -> if (isPlaying) 0.62f else 0.46f
-        LiquidGlassMode.LIGHT -> 0.28f
+        LiquidGlassMode.FULL -> 0.96f
+        LiquidGlassMode.BALANCED -> 0.64f
+        LiquidGlassMode.LIGHT -> 0.30f
         LiquidGlassMode.OFF -> 0f
     }
     val audioBoost = if (isFull) smoothAudioPulse * 0.22f else 0f
-    val intensity = ((modeGain + audioBoost) * (if (palette.isDark) 1.0f else 0.68f)).coerceIn(0f, 1.15f)
+    val intensity = ((modeGain + audioBoost) * (if (palette.isDark) 1.0f else 0.68f) * activeVisibility).coerceIn(0f, 1.15f)
 
     val haloShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1137,23 +1156,25 @@ private object LiquidGlassShaderSupport {
             float depth = max(-dist, 0.0);
 
             float ang = atan(p.y / max(halfSize.y, 1.0), p.x / max(halfSize.x, 1.0));
-            float lobe = 0.55 + 0.45 * sin(ang * 2.0 - uPhase);
-            float gleam = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 3.2);
+            float lobe = 0.52 + 0.48 * sin(ang * 2.0 - uPhase);
+            float gleam = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 2.5);
+            float gleam2 = pow(max(0.5 + 0.5 * cos(ang - uPhase + 2.55), 0.0), 2.9);
 
-            // Soft exponential internal diffusion + ultra-fine specular edge sheen
-            float diffuseIn = exp(-depth / max(uFalloff * (0.65 + 0.5 * lobe), 4.0));
-            float edgeSheen = exp(-depth * 0.42);
+            // Rich organic inward optical diffusion + velvety mid-rim glow (never a harsh rectangular LED stripe)
+            float diffuseIn = exp(-depth / max(uFalloff * (0.82 + 0.52 * lobe), 10.0));
+            float midAura = exp(-depth / max(uFalloff * 0.28, 5.5));
+            float edgeSheen = exp(-depth * 0.24);
 
-            float s0 = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 1.6);
-            float s1 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 1.5707963), 0.0), 1.6);
-            float s2 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 3.1415926), 0.0), 1.6);
-            float s3 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 4.7123890), 0.0), 1.6);
+            float s0 = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 1.65);
+            float s1 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 1.5707963), 0.0), 1.65);
+            float s2 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 3.1415926), 0.0), 1.65);
+            float s3 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 4.7123890), 0.0), 1.65);
             float wSum = max(s0 + s1 + s2 + s3, 0.001);
             float3 col = (uC0 * s0 + uC1 * s1 + uC2 * s2 + uC3 * s3) / wSum;
 
-            float alpha = (diffuseIn * 0.24 * lobe + edgeSheen * (0.28 + 0.24 * gleam)) * uIntensity;
-            alpha = clamp(alpha, 0.0, 0.62);
-            float3 outRgb = mix(col, float3(1.0), edgeSheen * gleam * 0.45);
+            float alpha = (diffuseIn * 0.40 * (0.76 + 0.48 * lobe) + midAura * (0.34 + 0.28 * gleam) + edgeSheen * 0.16 * gleam2) * uIntensity;
+            alpha = clamp(alpha, 0.0, 0.78);
+            float3 outRgb = mix(col, float3(1.0), edgeSheen * gleam * 0.20);
             return half4(half3(clamp(outRgb * alpha, float3(0.0), float3(1.0))), half(alpha));
         }
     """
@@ -1784,10 +1805,10 @@ fun MiniPlayerBar(
                 enabled = true,
                 cornerRadius = 24.dp,
                 borderWidth = 2.dp,
-                glowSpread = 11.dp,
+                glowSpread = 14.dp,
                 dynamicPalette = dynamicPalette,
-                animate = playbackState.isPlaying || effects.effectiveAnimations,
-                alphaMultiplier = if (playbackState.isPlaying) 1f else 0.68f
+                animate = playbackState.isPlaying,
+                alphaMultiplier = if (playbackState.isPlaying) 1.08f else 0.68f
             )
     ) {
         LiquidGlassCard(

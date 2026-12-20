@@ -460,7 +460,9 @@ fun HomeScreen(
                         enabled = playbackState.currentMediaId != null && effects.effectiveLighting,
                         cornerRadius = 24.dp,
                         borderWidth = 2.dp,
-                        animate = playbackState.isPlaying
+                        glowSpread = 13.dp,
+                        animate = playbackState.isPlaying,
+                        alphaMultiplier = if (playbackState.isPlaying) 1.08f else 0.66f
                     ),
                 cornerRadius = 24.dp,
                 strong = true,
