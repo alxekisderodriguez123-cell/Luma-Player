@@ -49,6 +49,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Equalizer
@@ -56,7 +58,9 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -168,7 +172,16 @@ fun ExpandedPlayerScreen(
     onChangeVisualizerMode: (VisualizerMode) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     canDeleteCurrentTrack: Boolean = false,
-    onDeleteCurrentTrack: () -> Unit = {}
+    onDeleteCurrentTrack: () -> Unit = {},
+    audiobookModeEnabled: Boolean = false,
+    audiobookSpeed: Float = 1.0f,
+    replayGainEnabled: Boolean = false,
+    onSeekBy: ((Long) -> Unit)? = null,
+    onOpenTechInfo: (() -> Unit)? = null,
+    onOpenAssignTags: (() -> Unit)? = null,
+    onBlacklistCurrentTrack: (() -> Unit)? = null,
+    onOpenAudiobookBookmarks: (() -> Unit)? = null,
+    onOpenShuffleSettings: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -437,6 +450,56 @@ fun ExpandedPlayerScreen(
                                     showTimerDialog = true
                                 }
                             )
+                            if (onOpenTechInfo != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Información técnica de audio") },
+                                    leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        onOpenTechInfo()
+                                    }
+                                )
+                            }
+                            if (onOpenAssignTags != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Etiquetas personalizadas") },
+                                    leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        onOpenAssignTags()
+                                    }
+                                )
+                            }
+                            if (onOpenAudiobookBookmarks != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Marcadores / Audiolibro") },
+                                    leadingIcon = { Icon(Icons.Rounded.Bookmark, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        onOpenAudiobookBookmarks()
+                                    }
+                                )
+                            }
+                            if (onOpenShuffleSettings != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Aleatorio y exclusiones") },
+                                    leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        onOpenShuffleSettings()
+                                    }
+                                )
+                            }
+                            if (onBlacklistCurrentTrack != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Excluir de aleatorio") },
+                                    leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        onBlacklistCurrentTrack()
+                                    }
+                                )
+                            }
                             if (playbackState.currentContentUri != null) {
                                 DropdownMenuItem(
                                     text = { Text("Compartir canción") },
@@ -962,6 +1025,78 @@ fun ExpandedPlayerScreen(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
+
+            if (audiobookModeEnabled && onSeekBy != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(-30_000L to "-30s", -15_000L to "-15s").forEach { (delta, label) ->
+                        Text(
+                            text = label,
+                            color = palette.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.glassSurface)
+                                .border(1.dp, palette.glassSubtleBorder, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptics.tick()
+                                    onSeekBy(delta)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    if (onOpenAudiobookBookmarks != null) {
+                        Text(
+                            text = "${audiobookSpeed}× · Marcadores",
+                            color = dynAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(dynPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, dynAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptics.tick()
+                                    onOpenAudiobookBookmarks()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    listOf(15_000L to "+15s", 30_000L to "+30s").forEach { (delta, label) ->
+                        Text(
+                            text = label,
+                            color = palette.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.glassSurface)
+                                .border(1.dp, palette.glassSubtleBorder, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptics.tick()
+                                    onSeekBy(delta)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            if (replayGainEnabled && playbackState.currentReplayGainDb != null) {
+                Text(
+                    text = "ReplayGain activo: ${String.format(java.util.Locale.US, "%+.1f", playbackState.currentReplayGainDb)} dB",
+                    color = dynAccent.copy(alpha = 0.85f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

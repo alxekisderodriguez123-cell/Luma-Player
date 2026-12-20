@@ -60,11 +60,15 @@ import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 @Composable
 fun EqualizerScreen(
     state: EqualizerState,
+    replayGainEnabled: Boolean = false,
+    replayGainDb: Float? = null,
+    onToggleReplayGain: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit,
     onUpdateState: (EqualizerState) -> Unit
 ) {
     val palette = LocalLumaPalette.current
     var presetDropdownOpen by remember { mutableStateOf(false) }
+    val activePresetInfo = EqualizerPresets.presetInfos[state.presetName]
 
     Column(
         modifier = Modifier
@@ -135,12 +139,22 @@ fun EqualizerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = state.presetName,
-                            color = palette.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = state.presetName,
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (activePresetInfo != null) {
+                                Text(
+                                    text = activePresetInfo.bestFor,
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Seleccionar preajuste",
@@ -153,8 +167,23 @@ fun EqualizerScreen(
                     onDismissRequest = { presetDropdownOpen = false }
                 ) {
                     EqualizerPresets.presets.forEach { (name, bands) ->
+                        val info = EqualizerPresets.presetInfos[name]
                         DropdownMenuItem(
-                            text = { Text(name) },
+                            text = {
+                                Column {
+                                    Text(
+                                        text = name,
+                                        fontWeight = if (name == state.presetName) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    if (info != null) {
+                                        Text(
+                                            text = info.description,
+                                            fontSize = 11.sp,
+                                            color = palette.textMuted
+                                        )
+                                    }
+                                }
+                            },
                             onClick = {
                                 presetDropdownOpen = false
                                 onUpdateState(state.copy(presetName = name, bandLevelsMb = bands))
@@ -184,7 +213,42 @@ fun EqualizerScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        if (activePresetInfo != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                cornerRadius = 16.dp,
+                enableBackdropBlur = false
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Perfil activo: ${activePresetInfo.name}",
+                        color = palette.accentSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = activePresetInfo.description,
+                        color = palette.textPrimary,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "Ideal para: ${activePresetInfo.bestFor}",
+                        color = palette.textMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
 
         // 10-Band Vertical Sliders
         LiquidGlassCard(
@@ -281,6 +345,52 @@ fun EqualizerScreen(
                         color = if (selected) palette.textPrimary else palette.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        if (onToggleReplayGain != null) {
+            Spacer(modifier = Modifier.height(18.dp))
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                cornerRadius = 18.dp,
+                enableBackdropBlur = false
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Normalización ReplayGain",
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val gainLabel = when {
+                            !replayGainEnabled -> "Desactivada"
+                            replayGainDb != null -> "Etiqueta detectada: ${String.format(java.util.Locale.US, "%+.1f", replayGainDb)} dB"
+                            else -> "Activa (sin etiqueta en la pista actual)"
+                        }
+                        Text(
+                            text = gainLabel,
+                            color = palette.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = replayGainEnabled,
+                        onCheckedChange = onToggleReplayGain,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = palette.accentPrimary
+                        )
                     )
                 }
             }

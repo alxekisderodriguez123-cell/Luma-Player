@@ -9,22 +9,41 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
+import com.xanderai.lumaplayer.data.local.AudioBlacklistEntity
+import com.xanderai.lumaplayer.data.local.AudioPositionEntity
+import com.xanderai.lumaplayer.data.local.AudiobookBookmarkEntity
+import com.xanderai.lumaplayer.data.local.CustomTagEntity
 import com.xanderai.lumaplayer.data.local.ExcludedPathEntity
 import com.xanderai.lumaplayer.data.local.FavoriteEntity
 import com.xanderai.lumaplayer.data.local.LumaDatabase
+import com.xanderai.lumaplayer.data.local.PlayEventEntity
 import com.xanderai.lumaplayer.data.local.PlayHistoryEntity
 import com.xanderai.lumaplayer.data.local.PlaylistEntity
 import com.xanderai.lumaplayer.data.local.PlaylistTrackCrossRef
 import com.xanderai.lumaplayer.data.local.QueueItemEntity
+import com.xanderai.lumaplayer.data.local.SmartPlaylistEntity
 import com.xanderai.lumaplayer.data.local.TrackMetadataOverrideEntity
+import com.xanderai.lumaplayer.data.local.TrackTagCrossRef
 import com.xanderai.lumaplayer.data.model.AlbumGroup
 import com.xanderai.lumaplayer.data.model.ArtistGroup
+import com.xanderai.lumaplayer.data.model.AudioBlacklistEntry
+import com.xanderai.lumaplayer.data.model.AudioPositionRecord
+import com.xanderai.lumaplayer.data.model.AudioTechnicalInfo
 import com.xanderai.lumaplayer.data.model.AudioTrack
+import com.xanderai.lumaplayer.data.model.AudiobookBookmark
+import com.xanderai.lumaplayer.data.model.BatchMetadataUpdate
+import com.xanderai.lumaplayer.data.model.BlacklistTargetType
+import com.xanderai.lumaplayer.data.model.CustomTag
 import com.xanderai.lumaplayer.data.model.DuplicateGroup
 import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.MediaKind
+import com.xanderai.lumaplayer.data.model.PlayEventRecord
 import com.xanderai.lumaplayer.data.model.Playlist
 import com.xanderai.lumaplayer.data.model.QueueMediaItem
+import com.xanderai.lumaplayer.data.model.SmartMatchMode
+import com.xanderai.lumaplayer.data.model.SmartPlaylist
+import com.xanderai.lumaplayer.data.model.SmartRule
+import com.xanderai.lumaplayer.data.model.TrackPlayStats
 import com.xanderai.lumaplayer.data.model.VideoItem
 import com.xanderai.lumaplayer.data.preferences.LumaPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +82,7 @@ class LumaRepository(
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
     private val mediaNotifier = MediaLibraryNotifier(context)
+    val technicalInfoReader = AudioTechnicalInfoReader(context)
     private var artworkHydrationJob: Job? = null
 
     private val _audioTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
@@ -157,6 +177,98 @@ class LumaRepository(
             .filter { it.value.size > 1 }
             .map { (sig, list) -> DuplicateGroup(signature = sig, tracks = list) }
     }
+
+    val tagsFlow: Flow<List<CustomTag>> = database.tagDao()
+        .observeTags()
+        .map { list -> list.map { CustomTag(id = it.id, name = it.name, colorHex = it.colorHex, createdAt = it.createdAt) } }
+
+    val trackTagIdsMapFlow: Flow<Map<Long, Set<Long>>> = database.tagDao()
+        .observeAllTrackTags()
+        .map { refs ->
+            refs.groupBy { it.trackId }
+                .mapValues { (_, list) -> list.map { it.tagId }.toSet() }
+        }
+
+    val smartPlaylistsFlow: Flow<List<SmartPlaylist>> = database.smartPlaylistDao()
+        .observeSmartPlaylists()
+        .map { list ->
+            list.map { entity ->
+                SmartPlaylist(
+                    id = entity.id,
+                    name = entity.name,
+                    matchMode = runCatching { SmartMatchMode.valueOf(entity.matchMode) }.getOrDefault(SmartMatchMode.ALL),
+                    rules = SmartPlaylistEngine.deserializeRules(entity.rulesJson),
+                    createdAt = entity.createdAt,
+                    updatedAt = entity.updatedAt
+                )
+            }
+        }
+
+    val playEventsFlow: Flow<List<PlayEventRecord>> = database.playEventDao()
+        .observeRecentEvents()
+        .map { list ->
+            list.map { ev ->
+                PlayEventRecord(
+                    id = ev.id,
+                    mediaId = ev.mediaId,
+                    kind = ev.kind,
+                    source = ev.source,
+                    externalKey = ev.externalKey,
+                    titleSnapshot = ev.titleSnapshot,
+                    artistSnapshot = ev.artistSnapshot,
+                    albumSnapshot = ev.albumSnapshot,
+                    listenedMs = ev.listenedMs,
+                    playedAt = ev.playedAt
+                )
+            }
+        }
+
+    val trackStatsMapFlow: Flow<Map<Long, TrackPlayStats>> = playEventsFlow.map { events ->
+        ListeningStatsEngine.computeTrackStatsMap(events)
+    }
+
+    val blacklistFlow: Flow<List<AudioBlacklistEntry>> = database.blacklistDao()
+        .observeBlacklist()
+        .map { list ->
+            list.map { entity ->
+                AudioBlacklistEntry(
+                    entryKey = entity.entryKey,
+                    targetType = runCatching { BlacklistTargetType.valueOf(entity.targetType) }
+                        .getOrDefault(BlacklistTargetType.TRACK),
+                    trackId = entity.trackId,
+                    artistName = entity.artistName,
+                    label = entity.label,
+                    addedAt = entity.addedAt
+                )
+            }
+        }
+
+    val audiobookBookmarksFlow: Flow<List<AudiobookBookmark>> = database.audiobookDao()
+        .observeAllBookmarks()
+        .map { list ->
+            list.map { b ->
+                AudiobookBookmark(
+                    id = b.id,
+                    trackId = b.trackId,
+                    positionMs = b.positionMs,
+                    note = b.note,
+                    createdAt = b.createdAt
+                )
+            }
+        }
+
+    val audioPositionsMapFlow: Flow<Map<Long, AudioPositionRecord>> = database.audiobookDao()
+        .observeAllPositions()
+        .map { list ->
+            list.associate { p ->
+                p.trackId to AudioPositionRecord(
+                    trackId = p.trackId,
+                    positionMs = p.positionMs,
+                    durationMs = p.durationMs,
+                    updatedAt = p.updatedAt
+                )
+            }
+        }
 
     fun ensureNotificationChannels() {
         mediaNotifier.ensureChannel()
@@ -278,7 +390,9 @@ class LumaRepository(
                 customTitle = cleanTitle,
                 customArtist = cleanArtist,
                 customAlbum = cleanAlbum,
-                customCoverPath = existing?.customCoverPath
+                customCoverPath = existing?.customCoverPath,
+                customGenre = existing?.customGenre,
+                customYear = existing?.customYear
             )
         )
 
@@ -295,6 +409,65 @@ class LumaRepository(
         refreshLibrary()
     }
 
+    suspend fun updateTracksBatchMetadata(
+        tracks: List<AudioTrack>,
+        update: BatchMetadataUpdate,
+        customCoverSourceUri: Uri? = null
+    ): Int = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty() || (!update.hasAnyFieldSelected && customCoverSourceUri == null)) return@withContext 0
+        val existingOverrides = database.libraryConfigDao().getOverridesSync().associateBy { it.trackId }
+        val dao = database.libraryConfigDao()
+        var updatedCount = 0
+
+        tracks.distinctBy { it.id }.forEach { track ->
+            val existing = existingOverrides[track.id]
+            val savedCoverPath = if (customCoverSourceUri != null) {
+                artworkCacheManager.saveCustomCoverForTrack(track.id, customCoverSourceUri)
+            } else {
+                existing?.customCoverPath
+            }
+            val nextArtist = if (update.applyArtist && update.newArtist.isNotBlank()) update.newArtist.trim() else existing?.customArtist
+            val nextAlbum = if (update.applyAlbum && update.newAlbum.isNotBlank()) update.newAlbum.trim() else existing?.customAlbum
+            val nextGenre = if (update.applyGenre) update.newGenre.trim() else existing?.customGenre
+            val nextYear = if (update.applyYear) update.newYear else existing?.customYear
+
+            dao.upsertOverride(
+                TrackMetadataOverrideEntity(
+                    trackId = track.id,
+                    customTitle = existing?.customTitle,
+                    customArtist = nextArtist,
+                    customAlbum = nextAlbum,
+                    customCoverPath = savedCoverPath,
+                    customGenre = nextGenre,
+                    customYear = nextYear
+                )
+            )
+
+            // Best-effort MediaStore update (Android 10+ may deny without user consent)
+            if (update.applyArtist || update.applyAlbum || update.applyYear) {
+                runCatching {
+                    val values = ContentValues().apply {
+                        if (update.applyArtist && update.newArtist.isNotBlank()) {
+                            put(MediaStore.Audio.Media.ARTIST, update.newArtist.trim())
+                        }
+                        if (update.applyAlbum && update.newAlbum.isNotBlank()) {
+                            put(MediaStore.Audio.Media.ALBUM, update.newAlbum.trim())
+                        }
+                        if (update.applyYear && (update.newYear ?: 0) > 0) {
+                            put(MediaStore.Audio.Media.YEAR, update.newYear)
+                        }
+                    }
+                    if (values.size() > 0) {
+                        context.contentResolver.update(track.contentUri, values, null, null)
+                    }
+                }
+            }
+            updatedCount++
+        }
+        refreshLibrary()
+        updatedCount
+    }
+
     suspend fun setCustomTrackCover(track: AudioTrack, pickedImageUri: Uri): Boolean {
         val savedPath = artworkCacheManager.saveCustomCoverForTrack(track.id, pickedImageUri) ?: return false
         val existing = database.libraryConfigDao().getOverridesSync().find { it.trackId == track.id }
@@ -304,7 +477,9 @@ class LumaRepository(
                 customTitle = existing?.customTitle,
                 customArtist = existing?.customArtist,
                 customAlbum = existing?.customAlbum,
-                customCoverPath = savedPath
+                customCoverPath = savedPath,
+                customGenre = existing?.customGenre,
+                customYear = existing?.customYear
             )
         )
         refreshLibrary()
@@ -337,6 +512,11 @@ class LumaRepository(
         database.libraryConfigDao().deleteOverride(track.id)
         database.customOrderDao().deleteItemKey("song_${track.id}")
         database.backupDao().deleteTrackState(track.id)
+        database.tagDao().deleteRefsForTrack(track.id)
+        database.blacklistDao().deleteTrackEntry(track.id)
+        database.audiobookDao().deleteBookmarksForTrack(track.id)
+        database.audiobookDao().deletePosition(track.id)
+        database.playEventDao().deleteLocalEventsForMedia(track.id, MediaKind.AUDIO.name)
         artworkCacheManager.removeTrackCaches(track.id, existingOverride?.customCoverPath)
 
         _audioTracks.value = _audioTracks.value.filterNot { it.id == track.id }
@@ -356,6 +536,11 @@ class LumaRepository(
             database.libraryConfigDao().deleteOverride(track.id)
             database.customOrderDao().deleteItemKey("song_${track.id}")
             database.backupDao().deleteTrackState(track.id)
+            database.tagDao().deleteRefsForTrack(track.id)
+            database.blacklistDao().deleteTrackEntry(track.id)
+            database.audiobookDao().deleteBookmarksForTrack(track.id)
+            database.audiobookDao().deletePosition(track.id)
+            database.playEventDao().deleteLocalEventsForMedia(track.id, MediaKind.AUDIO.name)
             artworkCacheManager.removeTrackCaches(track.id, overrides[track.id]?.customCoverPath)
         }
         _audioTracks.value = _audioTracks.value.filterNot { it.id in deletedIds }
@@ -383,6 +568,209 @@ class LumaRepository(
             )
         )
     }
+
+    suspend fun recordLocalPlayEvent(
+        track: AudioTrack?,
+        mediaId: Long,
+        kind: MediaKind,
+        listenedMs: Long
+    ) = withContext(Dispatchers.IO) {
+        if (listenedMs < 3000L && kind == MediaKind.AUDIO) return@withContext
+        database.playEventDao().insertEvent(
+            PlayEventEntity(
+                mediaId = mediaId,
+                kind = kind.name,
+                source = ListeningStatsEngine.SOURCE_LOCAL,
+                externalKey = null,
+                titleSnapshot = track?.title.orEmpty(),
+                artistSnapshot = track?.artist.orEmpty(),
+                albumSnapshot = track?.album.orEmpty(),
+                listenedMs = listenedMs.coerceAtLeast(0L),
+                playedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun recordOnlinePlayEvent(
+        videoId: String,
+        title: String,
+        channelTitle: String,
+        listenedMs: Long
+    ) = withContext(Dispatchers.IO) {
+        if (videoId.isBlank() || listenedMs < 3000L) return@withContext
+        database.playEventDao().insertEvent(
+            PlayEventEntity(
+                mediaId = videoId.hashCode().toLong(),
+                kind = MediaKind.VIDEO.name,
+                source = ListeningStatsEngine.SOURCE_ONLINE,
+                externalKey = videoId,
+                titleSnapshot = title,
+                artistSnapshot = channelTitle,
+                albumSnapshot = "YouTube",
+                listenedMs = listenedMs.coerceAtLeast(0L),
+                playedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun clearAllPlayEvents() = withContext(Dispatchers.IO) {
+        database.playEventDao().clearAllEvents()
+    }
+
+    // --- Custom Tags ---
+    suspend fun createTag(name: String, colorHex: Long): Long = withContext(Dispatchers.IO) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return@withContext -1L
+        database.tagDao().insertTag(CustomTagEntity(name = clean, colorHex = colorHex))
+    }
+
+    suspend fun updateTag(tag: CustomTag) = withContext(Dispatchers.IO) {
+        val clean = tag.name.trim()
+        if (clean.isEmpty()) return@withContext
+        database.tagDao().updateTag(
+            CustomTagEntity(id = tag.id, name = clean, colorHex = tag.colorHex, createdAt = tag.createdAt)
+        )
+    }
+
+    suspend fun deleteTag(tagId: Long) = withContext(Dispatchers.IO) {
+        database.tagDao().deleteTagAndRefs(tagId)
+    }
+
+    suspend fun assignTagsToTracks(trackIds: List<Long>, tagIds: Set<Long>) = withContext(Dispatchers.IO) {
+        if (trackIds.isEmpty() || tagIds.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        val refs = ArrayList<TrackTagCrossRef>(trackIds.size * tagIds.size)
+        trackIds.distinct().forEach { tid ->
+            tagIds.forEach { tagId ->
+                refs.add(TrackTagCrossRef(trackId = tid, tagId = tagId, addedAt = now))
+            }
+        }
+        database.tagDao().upsertRefs(refs)
+    }
+
+    suspend fun toggleTagOnTrack(trackId: Long, tagId: Long, currentlyAssigned: Boolean) = withContext(Dispatchers.IO) {
+        if (currentlyAssigned) {
+            database.tagDao().deleteRef(trackId, tagId)
+        } else {
+            database.tagDao().upsertRef(TrackTagCrossRef(trackId = trackId, tagId = tagId))
+        }
+    }
+
+    // --- Smart Playlists ---
+    suspend fun createSmartPlaylist(
+        name: String,
+        matchMode: SmartMatchMode,
+        rules: List<SmartRule>
+    ): Long = withContext(Dispatchers.IO) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return@withContext -1L
+        val now = System.currentTimeMillis()
+        database.smartPlaylistDao().insertSmartPlaylist(
+            SmartPlaylistEntity(
+                name = clean,
+                matchMode = matchMode.name,
+                rulesJson = SmartPlaylistEngine.serializeRules(rules),
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun updateSmartPlaylist(playlist: SmartPlaylist) = withContext(Dispatchers.IO) {
+        val clean = playlist.name.trim()
+        if (clean.isEmpty()) return@withContext
+        database.smartPlaylistDao().updateSmartPlaylist(
+            SmartPlaylistEntity(
+                id = playlist.id,
+                name = clean,
+                matchMode = playlist.matchMode.name,
+                rulesJson = SmartPlaylistEngine.serializeRules(playlist.rules),
+                createdAt = playlist.createdAt,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteSmartPlaylist(id: Long) = withContext(Dispatchers.IO) {
+        database.smartPlaylistDao().deleteSmartPlaylist(id)
+    }
+
+    // --- Shuffle Blacklist (never deletes or moves files!) ---
+    suspend fun blacklistTrack(track: AudioTrack) = withContext(Dispatchers.IO) {
+        database.blacklistDao().upsert(
+            AudioBlacklistEntity(
+                entryKey = "track_${track.id}",
+                targetType = BlacklistTargetType.TRACK.name,
+                trackId = track.id,
+                artistName = null,
+                label = "${track.title} — ${track.artist}"
+            )
+        )
+    }
+
+    suspend fun blacklistTracks(tracks: List<AudioTrack>) = withContext(Dispatchers.IO) {
+        tracks.distinctBy { it.id }.forEach { blacklistTrack(it) }
+    }
+
+    suspend fun blacklistArtist(artistName: String) = withContext(Dispatchers.IO) {
+        val clean = artistName.trim()
+        if (clean.isEmpty()) return@withContext
+        database.blacklistDao().upsert(
+            AudioBlacklistEntity(
+                entryKey = "artist_${clean.lowercase()}",
+                targetType = BlacklistTargetType.ARTIST.name,
+                trackId = null,
+                artistName = clean,
+                label = clean
+            )
+        )
+    }
+
+    suspend fun removeBlacklistEntry(entryKey: String) = withContext(Dispatchers.IO) {
+        database.blacklistDao().deleteByKey(entryKey)
+    }
+
+    // --- Audiobook Bookmarks & Saved Positions ---
+    suspend fun addAudiobookBookmark(trackId: Long, positionMs: Long, note: String) = withContext(Dispatchers.IO) {
+        database.audiobookDao().insertBookmark(
+            AudiobookBookmarkEntity(
+                trackId = trackId,
+                positionMs = positionMs.coerceAtLeast(0L),
+                note = note.trim()
+            )
+        )
+    }
+
+    suspend fun deleteAudiobookBookmark(id: Long) = withContext(Dispatchers.IO) {
+        database.audiobookDao().deleteBookmark(id)
+    }
+
+    suspend fun saveAudioResumePosition(trackId: Long, positionMs: Long, durationMs: Long) = withContext(Dispatchers.IO) {
+        if (durationMs <= 0L) return@withContext
+        if (positionMs >= durationMs - 4000L || positionMs < 3000L) {
+            database.audiobookDao().deletePosition(trackId)
+        } else {
+            database.audiobookDao().upsertPosition(
+                AudioPositionEntity(
+                    trackId = trackId,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun getSavedAudioResumePosition(trackId: Long): Long = withContext(Dispatchers.IO) {
+        database.audiobookDao().getPositionSync(trackId)?.positionMs ?: 0L
+    }
+
+    // --- Technical Audio Info & ReplayGain ---
+    suspend fun readAudioTechnicalInfo(track: AudioTrack): AudioTechnicalInfo =
+        technicalInfoReader.readTechnicalInfo(track)
+
+    suspend fun readReplayGainDb(track: AudioTrack): Float? =
+        technicalInfoReader.readReplayGainTags(track.id, track.dateModifiedSec, track.contentUri).trackGainDb
 
     suspend fun createPlaylist(name: String): Long {
         val cleanName = name.trim()

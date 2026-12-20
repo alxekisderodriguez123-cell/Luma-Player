@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,7 +91,9 @@ fun QueueScreen(
     onMoveItem: (Int, Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onClearQueue: () -> Unit,
-    onSaveQueueAsPlaylist: (String) -> Unit = {}
+    onSaveQueueAsPlaylist: (String) -> Unit = {},
+    onShuffleQueueNow: (() -> Unit)? = null,
+    onOpenShuffleSettings: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -198,6 +202,18 @@ fun QueueScreen(
                     }
                 }
                 if (playbackState.queue.isNotEmpty()) {
+                    if (onShuffleQueueNow != null) {
+                        IconButton(onClick = {
+                            haptics.impact()
+                            onShuffleQueueNow()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "Mezclar cola ahora",
+                                tint = if (playbackState.shuffleEnabled) resolvedAccent else palette.textPrimary
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         haptics.tick()
                         showSaveDialog = true
@@ -214,6 +230,57 @@ fun QueueScreen(
                     }) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = "Vaciar cola", tint = palette.danger)
                     }
+                }
+            }
+        }
+
+        // Active shuffle mode & quick info chip
+        if (onOpenShuffleSettings != null && playbackState.queue.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (playbackState.shuffleEnabled) resolvedAccent.copy(alpha = 0.2f)
+                            else palette.glassSurface
+                        )
+                        .border(
+                            1.dp,
+                            if (playbackState.shuffleEnabled) resolvedAccent.copy(alpha = 0.55f)
+                            else palette.glassSubtleBorder,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable {
+                            haptics.tick()
+                            onOpenShuffleSettings()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = null,
+                        tint = if (playbackState.shuffleEnabled) resolvedAccent else palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (playbackState.shuffleEnabled) {
+                            "Aleatorio: ${playbackState.activeShuffleMode.label}"
+                        } else {
+                            "Aleatorio: ${playbackState.activeShuffleMode.label} (en pausa)"
+                        },
+                        color = if (playbackState.shuffleEnabled) resolvedAccent else palette.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -406,6 +473,13 @@ fun QueueScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${idx + 1}",
+                                color = if (isCurrent) resolvedAccent else palette.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.width(22.dp)
+                            )
                             ArtworkThumbnail(
                                 artUri = item.artUri,
                                 title = item.title,

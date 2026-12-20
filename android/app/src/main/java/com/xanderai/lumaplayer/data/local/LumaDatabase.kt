@@ -75,6 +75,8 @@ data class TrackMetadataOverrideEntity(
     val customArtist: String?,
     val customAlbum: String?,
     val customCoverPath: String?,
+    val customGenre: String? = null,
+    val customYear: Int? = null,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -311,6 +313,196 @@ interface BackupDao {
     suspend fun upsertRunState(entity: BackupRunStateEntity)
 }
 
+@Entity(tableName = "custom_tags")
+data class CustomTagEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val colorHex: Long = 0xFF3FA9FF,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "track_tag_refs",
+    primaryKeys = ["trackId", "tagId"],
+    indices = [Index("trackId"), Index("tagId")]
+)
+data class TrackTagCrossRef(
+    val trackId: Long,
+    val tagId: Long,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "smart_playlists")
+data class SmartPlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val matchMode: String = "ALL",
+    val rulesJson: String = "[]",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "play_events",
+    indices = [Index("playedAt"), Index("mediaId"), Index("source")]
+)
+data class PlayEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val mediaId: Long,
+    val kind: String,
+    val source: String, // LOCAL | ONLINE
+    val externalKey: String? = null,
+    val titleSnapshot: String = "",
+    val artistSnapshot: String = "",
+    val albumSnapshot: String = "",
+    val listenedMs: Long = 0L,
+    val playedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "audio_blacklist")
+data class AudioBlacklistEntity(
+    @PrimaryKey val entryKey: String,
+    val targetType: String, // TRACK | ARTIST
+    val trackId: Long? = null,
+    val artistName: String? = null,
+    val label: String,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "audiobook_bookmarks",
+    indices = [Index("trackId")]
+)
+data class AudiobookBookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: Long,
+    val positionMs: Long,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "audio_positions")
+data class AudioPositionEntity(
+    @PrimaryKey val trackId: Long,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface TagDao {
+    @Query("SELECT * FROM custom_tags ORDER BY name COLLATE NOCASE ASC")
+    fun observeTags(): Flow<List<CustomTagEntity>>
+
+    @Insert
+    suspend fun insertTag(entity: CustomTagEntity): Long
+
+    @Update
+    suspend fun updateTag(entity: CustomTagEntity)
+
+    @Query("DELETE FROM custom_tags WHERE id = :tagId")
+    suspend fun deleteTag(tagId: Long)
+
+    @Query("DELETE FROM track_tag_refs WHERE tagId = :tagId")
+    suspend fun deleteRefsForTag(tagId: Long)
+
+    @Query("DELETE FROM track_tag_refs WHERE trackId = :trackId")
+    suspend fun deleteRefsForTrack(trackId: Long)
+
+    @Query("SELECT * FROM track_tag_refs")
+    fun observeAllTrackTags(): Flow<List<TrackTagCrossRef>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRef(ref: TrackTagCrossRef)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRefs(refs: List<TrackTagCrossRef>)
+
+    @Query("DELETE FROM track_tag_refs WHERE trackId = :trackId AND tagId = :tagId")
+    suspend fun deleteRef(trackId: Long, tagId: Long)
+
+    @Transaction
+    suspend fun deleteTagAndRefs(tagId: Long) {
+        deleteRefsForTag(tagId)
+        deleteTag(tagId)
+    }
+}
+
+@Dao
+interface SmartPlaylistDao {
+    @Query("SELECT * FROM smart_playlists ORDER BY updatedAt DESC")
+    fun observeSmartPlaylists(): Flow<List<SmartPlaylistEntity>>
+
+    @Insert
+    suspend fun insertSmartPlaylist(entity: SmartPlaylistEntity): Long
+
+    @Update
+    suspend fun updateSmartPlaylist(entity: SmartPlaylistEntity)
+
+    @Query("DELETE FROM smart_playlists WHERE id = :id")
+    suspend fun deleteSmartPlaylist(id: Long)
+}
+
+@Dao
+interface PlayEventDao {
+    @Query("SELECT * FROM play_events ORDER BY playedAt DESC LIMIT 5000")
+    fun observeRecentEvents(): Flow<List<PlayEventEntity>>
+
+    @Insert
+    suspend fun insertEvent(entity: PlayEventEntity): Long
+
+    @Query("DELETE FROM play_events WHERE mediaId = :mediaId AND kind = :kind AND source = 'LOCAL'")
+    suspend fun deleteLocalEventsForMedia(mediaId: Long, kind: String)
+
+    @Query("DELETE FROM play_events")
+    suspend fun clearAllEvents()
+}
+
+@Dao
+interface BlacklistDao {
+    @Query("SELECT * FROM audio_blacklist ORDER BY addedAt DESC")
+    fun observeBlacklist(): Flow<List<AudioBlacklistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AudioBlacklistEntity)
+
+    @Query("DELETE FROM audio_blacklist WHERE entryKey = :entryKey")
+    suspend fun deleteByKey(entryKey: String)
+
+    @Query("DELETE FROM audio_blacklist WHERE trackId = :trackId AND targetType = 'TRACK'")
+    suspend fun deleteTrackEntry(trackId: Long)
+
+    @Query("DELETE FROM audio_blacklist")
+    suspend fun clearAll()
+}
+
+@Dao
+interface AudiobookDao {
+    @Query("SELECT * FROM audiobook_bookmarks ORDER BY createdAt DESC")
+    fun observeAllBookmarks(): Flow<List<AudiobookBookmarkEntity>>
+
+    @Insert
+    suspend fun insertBookmark(entity: AudiobookBookmarkEntity): Long
+
+    @Query("DELETE FROM audiobook_bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: Long)
+
+    @Query("DELETE FROM audiobook_bookmarks WHERE trackId = :trackId")
+    suspend fun deleteBookmarksForTrack(trackId: Long)
+
+    @Query("SELECT * FROM audio_positions")
+    fun observeAllPositions(): Flow<List<AudioPositionEntity>>
+
+    @Query("SELECT * FROM audio_positions WHERE trackId = :trackId LIMIT 1")
+    suspend fun getPositionSync(trackId: Long): AudioPositionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPosition(entity: AudioPositionEntity)
+
+    @Query("DELETE FROM audio_positions WHERE trackId = :trackId")
+    suspend fun deletePosition(trackId: Long)
+}
+
 @Database(
     entities = [
         PlaylistEntity::class,
@@ -322,9 +514,16 @@ interface BackupDao {
         TrackMetadataOverrideEntity::class,
         CustomOrderEntity::class,
         BackupTrackStateEntity::class,
-        BackupRunStateEntity::class
+        BackupRunStateEntity::class,
+        CustomTagEntity::class,
+        TrackTagCrossRef::class,
+        SmartPlaylistEntity::class,
+        PlayEventEntity::class,
+        AudioBlacklistEntity::class,
+        AudiobookBookmarkEntity::class,
+        AudioPositionEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -335,6 +534,11 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun libraryConfigDao(): LibraryConfigDao
     abstract fun customOrderDao(): CustomOrderDao
     abstract fun backupDao(): BackupDao
+    abstract fun tagDao(): TagDao
+    abstract fun smartPlaylistDao(): SmartPlaylistDao
+    abstract fun playEventDao(): PlayEventDao
+    abstract fun blacklistDao(): BlacklistDao
+    abstract fun audiobookDao(): AudiobookDao
 
     companion object {
         @Volatile
@@ -479,6 +683,100 @@ abstract class LumaDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE track_metadata_overrides ADD COLUMN customGenre TEXT")
+                db.execSQL("ALTER TABLE track_metadata_overrides ADD COLUMN customYear INTEGER")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_tags (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        colorHex INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS track_tag_refs (
+                        trackId INTEGER NOT NULL,
+                        tagId INTEGER NOT NULL,
+                        addedAt INTEGER NOT NULL,
+                        PRIMARY KEY(trackId, tagId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_track_tag_refs_trackId ON track_tag_refs(trackId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_track_tag_refs_tagId ON track_tag_refs(tagId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS smart_playlists (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        matchMode TEXT NOT NULL,
+                        rulesJson TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS play_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        mediaId INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        externalKey TEXT,
+                        titleSnapshot TEXT NOT NULL,
+                        artistSnapshot TEXT NOT NULL,
+                        albumSnapshot TEXT NOT NULL,
+                        listenedMs INTEGER NOT NULL,
+                        playedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_play_events_playedAt ON play_events(playedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_play_events_mediaId ON play_events(mediaId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_play_events_source ON play_events(source)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS audio_blacklist (
+                        entryKey TEXT NOT NULL PRIMARY KEY,
+                        targetType TEXT NOT NULL,
+                        trackId INTEGER,
+                        artistName TEXT,
+                        label TEXT NOT NULL,
+                        addedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS audiobook_bookmarks (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        trackId INTEGER NOT NULL,
+                        positionMs INTEGER NOT NULL,
+                        note TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audiobook_bookmarks_trackId ON audiobook_bookmarks(trackId)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS audio_positions (
+                        trackId INTEGER NOT NULL PRIMARY KEY,
+                        positionMs INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): LumaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -486,7 +784,14 @@ abstract class LumaDatabase : RoomDatabase() {
                     LumaDatabase::class.java,
                     "luma_player.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

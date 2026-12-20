@@ -103,13 +103,16 @@ class MediaStoreScanner(
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.MIME_TYPE,
-            MediaStore.Audio.Media.DISPLAY_NAME
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.TRACK
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             projectionList.add(MediaStore.Audio.Media.BITRATE)
+            projectionList.add(MediaStore.Audio.Media.GENRE)
         }
 
         val selection = "${MediaStore.Audio.Media.SIZE} > 0 AND (${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 1500)"
@@ -135,6 +138,11 @@ class MediaStoreScanner(
                 val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
                 } else -1
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else -1
+                val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
 
                 while (cursor.moveToNext()) {
                     val dataPath = if (dataCol >= 0) cursor.getString(dataCol) ?: "" else ""
@@ -178,6 +186,10 @@ class MediaStoreScanner(
                         customCoverPath = override?.customCoverPath
                     )
                     val bitrateBps = if (bitrateCol >= 0) cursor.getInt(bitrateCol) else 0
+                    val rawGenre = if (genreCol >= 0) cursor.getString(genreCol).orEmpty() else ""
+                    val rawYear = if (yearCol >= 0) cursor.getInt(yearCol) else 0
+                    val rawTrackNum = if (trackCol >= 0) cursor.getInt(trackCol) else 0
+                    val normalizedTrackNum = if (rawTrackNum > 1000) rawTrackNum % 1000 else rawTrackNum
 
                     tracks.add(
                         AudioTrack(
@@ -194,7 +206,10 @@ class MediaStoreScanner(
                             filePath = filePath,
                             sizeBytes = cursor.getLong(sizeCol),
                             mimeType = cursor.getString(mimeCol) ?: "audio/mpeg",
-                            bitrateKbps = if (bitrateBps > 0) bitrateBps / 1000 else 0
+                            bitrateKbps = if (bitrateBps > 0) bitrateBps / 1000 else 0,
+                            genre = override?.customGenre?.takeIf { it.isNotBlank() } ?: rawGenre,
+                            year = override?.customYear?.takeIf { it > 0 } ?: rawYear,
+                            trackNumber = normalizedTrackNum.coerceAtLeast(0)
                         )
                     )
                 }

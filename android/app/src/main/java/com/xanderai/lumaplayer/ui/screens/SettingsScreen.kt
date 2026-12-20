@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
@@ -74,10 +77,12 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material.icons.rounded.ViewCarousel
@@ -265,7 +270,17 @@ fun SettingsScreen(
     onApplyProfile: (ConfigurationProfile) -> Unit = {},
     onUpdateProfile: (String) -> Unit = {},
     onRenameProfile: (String, String) -> Unit = { _, _ -> },
-    onDeleteProfile: (String) -> Unit = {}
+    onDeleteProfile: (String) -> Unit = {},
+    onSetReplayGainEnabled: (Boolean) -> Unit = {},
+    onSetReplayGainPreampDb: (Float) -> Unit = {},
+    onSetAudiobookModeEnabled: (Boolean) -> Unit = {},
+    onSetAudiobookSpeed: (Float) -> Unit = {},
+    onOpenShuffleBlacklist: () -> Unit = {},
+    onOpenHomeLayoutCustomizer: () -> Unit = {},
+    onOpenQuickActionsCustomizer: () -> Unit = {},
+    onOpenTags: () -> Unit = {},
+    onOpenSmartPlaylists: () -> Unit = {},
+    onOpenStats: () -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
     val haptics = rememberLumaHaptics()
@@ -2090,6 +2105,91 @@ fun SettingsScreen(
                     title = "Estilo de visualizador",
                     valueText = settings.visualizerMode.label,
                     onClick = { showVisualizerDialog = true }
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Headphones,
+                    title = "ReplayGain (normalización)",
+                    subtitle = "Ajusta el volumen según la etiqueta real del archivo sin modificarlo",
+                    checked = settings.replayGainEnabled,
+                    onCheckedChange = {
+                        haptics.tick()
+                        onSetReplayGainEnabled(it)
+                    }
+                )
+                if (settings.replayGainEnabled) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        SettingsSliderRow(
+                            label = "Preamplificación ReplayGain",
+                            valueLabel = String.format(java.util.Locale.US, "%+.1f dB", settings.replayGainPreampDb),
+                            value = settings.replayGainPreampDb,
+                            valueRange = -6f..6f,
+                            onValueChange = { onSetReplayGainPreampDb(it) }
+                        )
+                    }
+                }
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Bookmark,
+                    title = "Modo audiolibro y grabaciones",
+                    subtitle = "Saltos ±15/30 s, marcadores y reanudación automática de posición",
+                    checked = settings.audiobookModeEnabled,
+                    onCheckedChange = {
+                        haptics.tick()
+                        onSetAudiobookModeEnabled(it)
+                    }
+                )
+                if (settings.audiobookModeEnabled) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        SettingsSliderRow(
+                            label = "Velocidad de audiolibro",
+                            valueLabel = String.format(java.util.Locale.US, "%.2f×", settings.audiobookSpeed),
+                            value = settings.audiobookSpeed,
+                            valueRange = 0.5f..2.5f,
+                            onValueChange = { onSetAudiobookSpeed(it) }
+                        )
+                    }
+                }
+                SettingsNavRow(
+                    icon = Icons.Rounded.Shuffle,
+                    title = "Modo aleatorio y exclusiones",
+                    valueText = settings.shuffleMode.label,
+                    onClick = onOpenShuffleBlacklist
+                )
+            }
+        }
+
+        // Organización y pantalla de inicio
+        SectionLabel("Organización y pantalla de inicio")
+        LiquidGlassCard(cornerRadius = 22.dp) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingsNavRow(
+                    icon = Icons.Rounded.Label,
+                    title = "Etiquetas personalizadas",
+                    valueText = "Gestionar",
+                    onClick = onOpenTags
+                )
+                SettingsNavRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "Listas inteligentes",
+                    valueText = "Reglas",
+                    onClick = onOpenSmartPlaylists
+                )
+                SettingsNavRow(
+                    icon = Icons.Rounded.BarChart,
+                    title = "Estadísticas personales",
+                    valueText = "Ver",
+                    onClick = onOpenStats
+                )
+                SettingsNavRow(
+                    icon = Icons.Rounded.Tune,
+                    title = "Distribución de Inicio",
+                    valueText = "Ordenar",
+                    onClick = onOpenHomeLayoutCustomizer
+                )
+                SettingsNavRow(
+                    icon = Icons.Rounded.Tune,
+                    title = "Acciones rápidas de Inicio",
+                    valueText = "${settings.enabledQuickActions.size} activas",
+                    onClick = onOpenQuickActionsCustomizer
                 )
             }
         }

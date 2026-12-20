@@ -5,6 +5,12 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
 import com.xanderai.lumaplayer.data.model.EqualizerState
 
+data class EqualizerPresetInfo(
+    val name: String,
+    val description: String,
+    val bestFor: String
+)
+
 object EqualizerPresets {
     val bandFrequencies = listOf("60", "170", "310", "600", "1k", "3k", "6k", "12k", "14k", "16k")
 
@@ -15,7 +21,57 @@ object EqualizerPresets {
         "Jazz" to listOf(350, 250, 100, 200, -200, -150, 100, 250, 350, 400),
         "Clásico" to listOf(450, 350, 200, 100, -100, -50, 200, 350, 400, 450),
         "Electrónica" to listOf(600, 450, 150, 0, -200, 200, 350, 550, 650, 600),
+        "Voz / Podcast" to listOf(-250, -150, 100, 350, 500, 450, 200, -100, -200, -250),
+        "Graves potentes" to listOf(650, 550, 350, 100, -100, -150, 0, 100, 150, 100),
         "Personalizado" to listOf(100, 250, 450, 300, 150, 250, 400, 550, 450, 350)
+    )
+
+    val presetInfos: Map<String, EqualizerPresetInfo> = linkedMapOf(
+        "Normal" to EqualizerPresetInfo(
+            "Normal",
+            "Respuesta plana sin coloración artificial.",
+            "Escucha fiel al archivo original"
+        ),
+        "Pop" to EqualizerPresetInfo(
+            "Pop",
+            "Realza voces y presencia media con brillo suave.",
+            "Pop, baladas y canciones actuales"
+        ),
+        "Rock" to EqualizerPresetInfo(
+            "Rock",
+            "Curva en V con guitarras nítidas y pegada en graves.",
+            "Rock, indie y metal"
+        ),
+        "Jazz" to EqualizerPresetInfo(
+            "Jazz",
+            "Cálido y espacioso, destaca contrabajo y platillos.",
+            "Jazz, soul y acústico"
+        ),
+        "Clásico" to EqualizerPresetInfo(
+            "Clásico",
+            "Rango dinámico equilibrado con detalle en agudos.",
+            "Orquesta, piano y bandas sonoras"
+        ),
+        "Electrónica" to EqualizerPresetInfo(
+            "Electrónica",
+            "Subgraves profundos y agudos cristalinos.",
+            "EDM, synthwave y techno"
+        ),
+        "Voz / Podcast" to EqualizerPresetInfo(
+            "Voz / Podcast",
+            "Prioriza frecuencias vocales y atenúa retumbo bajo.",
+            "Audiolibros, grabaciones y podcasts"
+        ),
+        "Graves potentes" to EqualizerPresetInfo(
+            "Graves potentes",
+            "Mayor cuerpo en bajos sin saturar el rango medio.",
+            "Hip-hop, reguetón y gym"
+        ),
+        "Personalizado" to EqualizerPresetInfo(
+            "Personalizado",
+            "Ajuste manual guardado por ti.",
+            "Tu propio perfil de sonido"
+        )
     )
 }
 

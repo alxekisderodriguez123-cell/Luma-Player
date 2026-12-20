@@ -118,8 +118,13 @@ enum class SortOrder(val label: String) {
     TITLE("Título"),
     ARTIST("Artista"),
     ALBUM("Álbum"),
+    GENRE("Género"),
+    YEAR("Año"),
     DURATION("Duración"),
     DATE_ADDED("Fecha"),
+    PLAY_COUNT("Más reproducidas"),
+    LEAST_PLAYED("Menos escuchadas"),
+    LAST_PLAYED("Última reproducción"),
     CUSTOM("Personalizado")
 }
 
@@ -156,7 +161,12 @@ data class AudioTrack(
     val filePath: String = "",
     val sizeBytes: Long = 0L,
     val mimeType: String = "audio/mpeg",
-    val bitrateKbps: Int = 0
+    val bitrateKbps: Int = 0,
+    val genre: String = "",
+    val year: Int = 0,
+    val trackNumber: Int = 0,
+    val replayGainTrackDb: Float? = null,
+    val replayGainAlbumDb: Float? = null
 )
 
 @Immutable
@@ -284,7 +294,9 @@ data class PlaybackUiState(
     val queue: List<QueueMediaItem> = emptyList(),
     val currentQueueIndex: Int = -1,
     val videoMinimizedToAudio: Boolean = false,
-    val sleepTimer: SleepTimerState = SleepTimerState()
+    val sleepTimer: SleepTimerState = SleepTimerState(),
+    val activeShuffleMode: ShuffleMode = ShuffleMode.STANDARD,
+    val currentReplayGainDb: Float? = null
 )
 
 @Immutable

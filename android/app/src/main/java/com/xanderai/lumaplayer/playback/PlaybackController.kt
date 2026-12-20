@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.xanderai.lumaplayer.data.model.AudioBlacklistEntry
 import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.MediaKind
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
@@ -16,11 +17,16 @@ import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.QueueBehavior
 import com.xanderai.lumaplayer.data.model.QueueMediaItem
 import com.xanderai.lumaplayer.data.model.RepeatMode
+import com.xanderai.lumaplayer.data.model.ShuffleConfig
+import com.xanderai.lumaplayer.data.model.ShuffleMode
 import com.xanderai.lumaplayer.data.model.SleepTimerState
+import com.xanderai.lumaplayer.data.model.TrackPlayStats
 import com.xanderai.lumaplayer.data.model.VideoItem
 import com.xanderai.lumaplayer.data.preferences.LumaPreferences
 import com.xanderai.lumaplayer.data.preferences.VideoPlaybackStore
+import com.xanderai.lumaplayer.data.repository.AdvancedShuffleEngine
 import com.xanderai.lumaplayer.data.repository.LumaRepository
+import com.xanderai.lumaplayer.data.repository.ReplayGainHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +61,25 @@ class PlaybackController(
     private var activeVideoSizeBytes = -1L
     private var activeVideoFilePath = ""
 
+    // Expansion state: Advanced Shuffle, ReplayGain, Real Stats Tracking, Audiobook Mode
+    private var shuffleConfig = ShuffleConfig()
+    private var replayGainEnabled = false
+    private var replayGainPreampDb = 0f
+    private var currentReplayGainDb: Float? = null
+    private var currentReplayGainMultiplier = 1.0f
+    private var audiobookModeEnabled = false
+    private var audiobookSpeed = 1.0f
+    private var latestBlacklist: List<AudioBlacklistEntry> = emptyList()
+    private var latestStatsMap: Map<Long, TrackPlayStats> = emptyMap()
+    private val sessionPlayedTrackIds = LinkedHashSet<Long>()
+    private val recentPlayedTrackIds = ArrayDeque<Long>()
+    private val playedAlbumKeys = LinkedHashSet<String>()
+    private var trackedPlayMediaId: Long? = null
+    private var trackedPlayKind: MediaKind = MediaKind.AUDIO
+    private var accumulatedListenMs: Long = 0L
+    private var lastPlayingTickElapsedMs: Long = 0L
+    private var replayGainJob: Job? = null
+
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
@@ -64,13 +89,38 @@ class PlaybackController(
     val playerInstance: Player?
         get() = mediaController ?: LumaMediaService.activePlayer
 
+    private fun effectiveVolume(): Float = (targetVolume * currentReplayGainMultiplier).coerceIn(0f, 1f)
+
     init {
         scope.launch {
             preferences.settingsFlow.collect { settings ->
                 crossfadeSeconds = settings.crossfadeSeconds
                 queueBehavior = settings.queueBehavior
                 resumeOnStart = settings.resumePlaybackOnStart
+                shuffleConfig = ShuffleConfig(
+                    mode = settings.shuffleMode,
+                    avoidRecent = settings.shuffleAvoidRecent,
+                    reduceSameArtist = settings.shuffleReduceSameArtist,
+                    noRepeatSession = settings.shuffleNoRepeatSession,
+                    prioritizeLeastPlayed = settings.shufflePrioritizeLeastPlayed
+                )
+                val rgChanged = replayGainEnabled != settings.replayGainEnabled ||
+                    replayGainPreampDb != settings.replayGainPreampDb
+                replayGainEnabled = settings.replayGainEnabled
+                replayGainPreampDb = settings.replayGainPreampDb
+                audiobookModeEnabled = settings.audiobookModeEnabled
+                audiobookSpeed = settings.audiobookSpeed
+                _uiState.update { it.copy(activeShuffleMode = settings.shuffleMode) }
+                if (rgChanged) {
+                    applyReplayGainMultiplierForCurrent()
+                }
             }
+        }
+        scope.launch {
+            repository.blacklistFlow.collect { latestBlacklist = it }
+        }
+        scope.launch {
+            repository.trackStatsMapFlow.collect { latestStatsMap = it }
         }
         // Keep queue/current artwork URI and non-playing Media3 items in sync as background ID3 extraction completes
         scope.launch {
@@ -141,29 +191,58 @@ class PlaybackController(
     private fun attachListener(player: Player) {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (isPlaying) {
+                    lastPlayingTickElapsedMs = now
+                } else {
+                    accumulateCurrentListenTime(now)
+                    lastPlayingTickElapsedMs = 0L
+                    saveCurrentAudioPositionIfNeeded()
+                }
                 syncFromPlayer(player)
                 persistSessionSnapshot()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && _uiState.value.currentKind == MediaKind.VIDEO) {
-                    _uiState.value.currentMediaId?.let { vid ->
-                        VideoPlaybackStore.clearVideoPosition(context, vid)
+                if (playbackState == Player.STATE_ENDED) {
+                    flushTrackedPlayEvent()
+                    if (_uiState.value.currentKind == MediaKind.VIDEO) {
+                        _uiState.value.currentMediaId?.let { vid ->
+                            VideoPlaybackStore.clearVideoPosition(context, vid)
+                        }
+                    } else if (_uiState.value.currentKind == MediaKind.AUDIO) {
+                        _uiState.value.currentMediaId?.let { tid ->
+                            scope.launch {
+                                repository.saveAudioResumePosition(tid, 0L, _uiState.value.durationMs)
+                            }
+                        }
                     }
                 }
                 syncFromPlayer(player)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                flushTrackedPlayEvent()
                 isCrossfadingOut = false
                 if (crossfadeSeconds > 0 && player.isPlaying) {
                     runFadeIn(player, (crossfadeSeconds * 500L).coerceAtMost(2500L))
                 } else {
-                    player.volume = targetVolume
+                    player.volume = effectiveVolume()
                 }
                 syncFromPlayer(player)
                 val current = _uiState.value
                 current.currentMediaId?.let { id ->
+                    startTrackingPlayEvent(id, current.currentKind, player.isPlaying)
+                    if (current.currentKind == MediaKind.AUDIO) {
+                        sessionPlayedTrackIds.add(id)
+                        recentPlayedTrackIds.remove(id)
+                        recentPlayedTrackIds.addFirst(id)
+                        while (recentPlayedTrackIds.size > 40) recentPlayedTrackIds.removeLast()
+                        refreshReplayGainForTrackId(id)
+                    } else {
+                        currentReplayGainDb = null
+                        currentReplayGainMultiplier = 1.0f
+                    }
                     scope.launch {
                         repository.recordPlay(id, current.currentKind)
                     }
@@ -223,12 +302,95 @@ class PlaybackController(
             jumpToQueueIndex(nextIndex)
             return
         }
-        // Reset playback speed to normal when starting audio playback
-        mediaController?.playbackParameters = PlaybackParameters.DEFAULT
+        // Respect audiobook speed when audiobook mode is enabled; otherwise default speed
+        mediaController?.playbackParameters = if (audiobookModeEnabled) {
+            PlaybackParameters(audiobookSpeed.coerceIn(0.5f, 2.5f))
+        } else {
+            PlaybackParameters.DEFAULT
+        }
         activeVideoSizeBytes = -1L
         activeVideoFilePath = ""
+        val chosenTrack = tracks[safeIdx]
         val items = tracks.map { it.toQueueItem() }
-        playQueueItems(items, safeIdx)
+        if (audiobookModeEnabled) {
+            scope.launch {
+                val resumeMs = repository.getSavedAudioResumePosition(chosenTrack.id)
+                playQueueItems(items, safeIdx, startPositionMs = resumeMs)
+            }
+        } else {
+            playQueueItems(items, safeIdx)
+        }
+    }
+
+    fun playSmartShuffle(sourceTracks: List<AudioTrack>) {
+        if (sourceTracks.isEmpty()) return
+        val effectiveConfig = shuffleConfig.copy(mode = ShuffleMode.SMART)
+        val shuffled = AdvancedShuffleEngine.buildSmartShuffledList(
+            sourceTracks = sourceTracks,
+            config = effectiveConfig,
+            statsByTrackId = latestStatsMap,
+            recentPlayedIds = recentPlayedTrackIds.toList(),
+            sessionPlayedIds = sessionPlayedTrackIds,
+            blacklist = latestBlacklist
+        )
+        if (shuffled.isEmpty()) return
+        mediaController?.shuffleModeEnabled = false
+        _uiState.update { it.copy(activeShuffleMode = ShuffleMode.SMART, shuffleEnabled = true) }
+        playTracks(shuffled, 0)
+    }
+
+    fun playAlbumShuffle(sourceTracks: List<AudioTrack>) {
+        if (sourceTracks.isEmpty()) return
+        val (queueTracks, albumOrder) = AdvancedShuffleEngine.buildAlbumShuffledQueue(
+            sourceTracks = sourceTracks,
+            blacklist = latestBlacklist,
+            playedAlbumKeys = playedAlbumKeys
+        )
+        if (queueTracks.isEmpty()) return
+        albumOrder.firstOrNull()?.let { playedAlbumKeys.add(it) }
+        if (playedAlbumKeys.size >= albumOrder.size) playedAlbumKeys.clear()
+        mediaController?.shuffleModeEnabled = false
+        _uiState.update { it.copy(activeShuffleMode = ShuffleMode.ALBUM, shuffleEnabled = true) }
+        playTracks(queueTracks, 0)
+    }
+
+    fun shuffleCurrentQueueNow() {
+        val currentQueue = _uiState.value.queue
+        if (currentQueue.size <= 1) return
+        val allTracksMap = repository.audioTracks.value.associateBy { it.id }
+        val activeIdx = _uiState.value.currentQueueIndex.coerceIn(0, currentQueue.lastIndex)
+        val activeItem = currentQueue[activeIdx]
+        val otherAudioTracks = currentQueue.filterIndexed { idx, item ->
+            idx != activeIdx && item.kind == MediaKind.AUDIO
+        }.mapNotNull { allTracksMap[it.mediaId] }
+
+        if (otherAudioTracks.isEmpty()) return
+        val shuffledTail = when (shuffleConfig.mode) {
+            ShuffleMode.ALBUM -> AdvancedShuffleEngine.buildAlbumShuffledQueue(
+                sourceTracks = otherAudioTracks,
+                blacklist = latestBlacklist,
+                playedAlbumKeys = playedAlbumKeys
+            ).first
+            ShuffleMode.STANDARD -> AdvancedShuffleEngine.filterBlacklisted(otherAudioTracks, latestBlacklist).shuffled()
+            ShuffleMode.SMART -> AdvancedShuffleEngine.buildSmartShuffledList(
+                sourceTracks = otherAudioTracks,
+                config = shuffleConfig,
+                statsByTrackId = latestStatsMap,
+                recentPlayedIds = recentPlayedTrackIds.toList(),
+                sessionPlayedIds = sessionPlayedTrackIds,
+                blacklist = latestBlacklist
+            )
+        }
+        val finalQueue = listOf(activeItem) + shuffledTail.map { it.toQueueItem() }
+        val posMs = mediaController?.currentPosition ?: _progressState.value.positionMs
+        playQueueItems(finalQueue, 0, startPositionMs = posMs)
+    }
+
+    fun resumeAudioFromSavedPosition(track: AudioTrack) {
+        scope.launch {
+            val savedMs = repository.getSavedAudioResumePosition(track.id)
+            playQueueItems(listOf(track.toQueueItem()), 0, startPositionMs = savedMs)
+        }
     }
 
     fun playVideo(video: VideoItem) {
@@ -250,7 +412,7 @@ class PlaybackController(
         val mediaItems = items.map { it.toMediaItem() }
         controller.setMediaItems(mediaItems, safeIdx, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
-        controller.volume = targetVolume
+        controller.volume = effectiveVolume()
         controller.play()
 
         _uiState.update {
@@ -330,6 +492,8 @@ class PlaybackController(
     fun clearQueue() {
         val controller = mediaController ?: return
         controller.clearMediaItems()
+        currentReplayGainDb = null
+        controller.volume = effectiveVolume()
         _progressState.value = PlaybackProgress()
         _uiState.update {
             it.copy(
@@ -338,6 +502,7 @@ class PlaybackController(
                 currentMediaId = null,
                 currentTitle = "",
                 currentSubtitle = "",
+                currentReplayGainDb = null,
                 isPlaying = false,
                 positionMs = 0L,
                 durationMs = 0L
@@ -505,15 +670,27 @@ class PlaybackController(
     fun setVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
         targetVolume = clamped
-        mediaController?.volume = clamped
+        mediaController?.volume = effectiveVolume()
         _uiState.update { it.copy(volume = clamped) }
         persistSessionSnapshot()
     }
 
     fun toggleShuffle() {
         val controller = mediaController ?: return
-        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
-        _uiState.update { it.copy(shuffleEnabled = controller.shuffleModeEnabled) }
+        val nextEnabled = !(_uiState.value.shuffleEnabled)
+        if (nextEnabled && shuffleConfig.mode != ShuffleMode.STANDARD && _uiState.value.queue.size > 1) {
+            controller.shuffleModeEnabled = false
+            _uiState.update { it.copy(shuffleEnabled = true, activeShuffleMode = shuffleConfig.mode) }
+            shuffleCurrentQueueNow()
+        } else {
+            controller.shuffleModeEnabled = nextEnabled
+            _uiState.update {
+                it.copy(
+                    shuffleEnabled = controller.shuffleModeEnabled,
+                    activeShuffleMode = if (nextEnabled) ShuffleMode.STANDARD else shuffleConfig.mode
+                )
+            }
+        }
         persistSessionSnapshot()
     }
 
@@ -623,11 +800,92 @@ class PlaybackController(
             val stepDelay = (durationMs / steps).coerceAtLeast(25L)
             for (i in 1..steps) {
                 if (!player.isPlaying) break
-                player.volume = targetVolume * (i.toFloat() / steps)
+                player.volume = effectiveVolume() * (i.toFloat() / steps)
                 delay(stepDelay)
             }
-            player.volume = targetVolume
+            player.volume = effectiveVolume()
         }
+    }
+
+    private fun startTrackingPlayEvent(mediaId: Long, kind: MediaKind, isPlayingNow: Boolean) {
+        trackedPlayMediaId = mediaId
+        trackedPlayKind = kind
+        accumulatedListenMs = 0L
+        lastPlayingTickElapsedMs = if (isPlayingNow) android.os.SystemClock.elapsedRealtime() else 0L
+    }
+
+    private fun accumulateCurrentListenTime(nowElapsedMs: Long) {
+        if (lastPlayingTickElapsedMs > 0L) {
+            val delta = (nowElapsedMs - lastPlayingTickElapsedMs).coerceIn(0L, 120_000L)
+            accumulatedListenMs += delta
+            lastPlayingTickElapsedMs = nowElapsedMs
+        }
+    }
+
+    private fun flushTrackedPlayEvent() {
+        val mediaId = trackedPlayMediaId ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        accumulateCurrentListenTime(now)
+        val listened = accumulatedListenMs
+        val kind = trackedPlayKind
+        trackedPlayMediaId = null
+        accumulatedListenMs = 0L
+        lastPlayingTickElapsedMs = 0L
+        if (listened >= 3000L) {
+            val track = repository.audioTracks.value.find { it.id == mediaId }
+            scope.launch {
+                repository.recordLocalPlayEvent(track, mediaId, kind, listened)
+            }
+        }
+    }
+
+    private fun saveCurrentAudioPositionIfNeeded() {
+        if (!audiobookModeEnabled) return
+        val s = _uiState.value
+        if (s.currentKind != MediaKind.AUDIO) return
+        val id = s.currentMediaId ?: return
+        val pos = mediaController?.currentPosition ?: _progressState.value.positionMs
+        val dur = (mediaController?.duration?.takeIf { it > 0L } ?: _progressState.value.durationMs).coerceAtLeast(0L)
+        if (dur > 0L) {
+            scope.launch { repository.saveAudioResumePosition(id, pos, dur) }
+        }
+    }
+
+    private fun refreshReplayGainForTrackId(trackId: Long) {
+        replayGainJob?.cancel()
+        val track = repository.audioTracks.value.find { it.id == trackId }
+        if (track == null || !replayGainEnabled) {
+            currentReplayGainDb = null
+            currentReplayGainMultiplier = 1.0f
+            _uiState.update { it.copy(currentReplayGainDb = null) }
+            mediaController?.volume = effectiveVolume()
+            return
+        }
+        replayGainJob = scope.launch {
+            val gainDb = repository.readReplayGainDb(track)
+            if (_uiState.value.currentMediaId == trackId) {
+                currentReplayGainDb = gainDb
+                currentReplayGainMultiplier = ReplayGainHelper.computeMultiplier(
+                    gainDb = gainDb,
+                    preampDb = replayGainPreampDb,
+                    enabled = replayGainEnabled
+                )
+                _uiState.update { it.copy(currentReplayGainDb = gainDb) }
+                if (!isCrossfadingOut) {
+                    mediaController?.volume = effectiveVolume()
+                }
+            }
+        }
+    }
+
+    private fun applyReplayGainMultiplierForCurrent() {
+        val currentId = _uiState.value.currentMediaId
+        if (!replayGainEnabled || currentId == null || _uiState.value.currentKind != MediaKind.AUDIO) {
+            currentReplayGainMultiplier = 1.0f
+            mediaController?.volume = effectiveVolume()
+            return
+        }
+        refreshReplayGainForTrackId(currentId)
     }
 
     private fun startProgressLoop() {
@@ -650,10 +908,10 @@ class PlaybackController(
                         if (remainingMs in 1..fadeWindowMs) {
                             isCrossfadingOut = true
                             val factor = (remainingMs.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.05f, 1f)
-                            p.volume = targetVolume * factor
+                            p.volume = effectiveVolume() * factor
                         } else if (isCrossfadingOut) {
                             isCrossfadingOut = false
-                            p.volume = targetVolume
+                            p.volume = effectiveVolume()
                         }
                     }
 
@@ -714,7 +972,8 @@ class PlaybackController(
                 currentQueueIndex = player.currentMediaItemIndex,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = fromMedia3Repeat(player.repeatMode),
-                volume = targetVolume
+                volume = targetVolume,
+                currentReplayGainDb = currentReplayGainDb
             )
         }
     }

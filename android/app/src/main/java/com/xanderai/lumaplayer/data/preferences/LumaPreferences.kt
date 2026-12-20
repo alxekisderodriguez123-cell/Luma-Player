@@ -15,17 +15,25 @@ import com.xanderai.lumaplayer.data.backup.BackupFrequency
 import com.xanderai.lumaplayer.data.backup.GoogleAccountProfile
 import com.xanderai.lumaplayer.data.model.AccentPreset
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
+import com.xanderai.lumaplayer.data.model.DEFAULT_ENABLED_QUICK_ACTIONS
+import com.xanderai.lumaplayer.data.model.DEFAULT_HOME_SECTION_ORDER
 import com.xanderai.lumaplayer.data.model.EqualizerState
 import com.xanderai.lumaplayer.data.model.GestureSensitivity
+import com.xanderai.lumaplayer.data.model.HomeSectionId
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.QueueBehavior
+import com.xanderai.lumaplayer.data.model.QuickActionId
 import com.xanderai.lumaplayer.data.model.RepeatMode
+import com.xanderai.lumaplayer.data.model.ShuffleMode
 import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
 import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.model.YouTubeFallbackSearchMode
+import com.xanderai.lumaplayer.data.model.parseHomeSectionOrder
+import com.xanderai.lumaplayer.data.model.parseHomeSectionSet
+import com.xanderai.lumaplayer.data.model.parseQuickActionsList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -98,7 +106,19 @@ data class AppSettings(
     val autoBackupEnabled: Boolean = false,
     val autoBackupWifiOnly: Boolean = true,
     val autoBackupFrequency: BackupFrequency = BackupFrequency.DAILY,
-    val youtubeFallbackSearchMode: YouTubeFallbackSearchMode = YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH
+    val youtubeFallbackSearchMode: YouTubeFallbackSearchMode = YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH,
+    val shuffleMode: ShuffleMode = ShuffleMode.SMART,
+    val shuffleAvoidRecent: Boolean = true,
+    val shuffleReduceSameArtist: Boolean = true,
+    val shuffleNoRepeatSession: Boolean = true,
+    val shufflePrioritizeLeastPlayed: Boolean = false,
+    val replayGainEnabled: Boolean = false,
+    val replayGainPreampDb: Float = 0f,
+    val audiobookModeEnabled: Boolean = false,
+    val audiobookSpeed: Float = 1.0f,
+    val homeSectionOrder: List<HomeSectionId> = DEFAULT_HOME_SECTION_ORDER,
+    val hiddenHomeSections: Set<HomeSectionId> = emptySet(),
+    val enabledQuickActions: List<QuickActionId> = DEFAULT_ENABLED_QUICK_ACTIONS
 )
 
 @Immutable
@@ -195,6 +215,18 @@ class LumaPreferences(private val context: Context) {
         val AUTO_BACKUP_FREQUENCY = stringPreferencesKey("auto_backup_frequency")
         val YOUTUBE_FALLBACK_SEARCH_MODE = stringPreferencesKey("youtube_fallback_search_mode")
         val NOTIFICATION_PERMISSION_REQUESTED = booleanPreferencesKey("notification_permission_requested")
+        val SHUFFLE_MODE = stringPreferencesKey("shuffle_mode")
+        val SHUFFLE_AVOID_RECENT = booleanPreferencesKey("shuffle_avoid_recent")
+        val SHUFFLE_REDUCE_SAME_ARTIST = booleanPreferencesKey("shuffle_reduce_same_artist")
+        val SHUFFLE_NO_REPEAT_SESSION = booleanPreferencesKey("shuffle_no_repeat_session")
+        val SHUFFLE_PRIORITIZE_LEAST_PLAYED = booleanPreferencesKey("shuffle_prioritize_least_played")
+        val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
+        val REPLAY_GAIN_PREAMP_DB = floatPreferencesKey("replay_gain_preamp_db")
+        val AUDIOBOOK_MODE_ENABLED = booleanPreferencesKey("audiobook_mode_enabled")
+        val AUDIOBOOK_SPEED = floatPreferencesKey("audiobook_speed")
+        val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
+        val HIDDEN_HOME_SECTIONS = stringPreferencesKey("hidden_home_sections")
+        val ENABLED_QUICK_ACTIONS = stringPreferencesKey("enabled_quick_actions")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -310,7 +342,21 @@ class LumaPreferences(private val context: Context) {
                 YouTubeFallbackSearchMode.valueOf(
                     prefs[Keys.YOUTUBE_FALLBACK_SEARCH_MODE] ?: YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH.name
                 )
-            }.getOrDefault(YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH)
+            }.getOrDefault(YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH),
+            shuffleMode = runCatching {
+                ShuffleMode.valueOf(prefs[Keys.SHUFFLE_MODE] ?: ShuffleMode.SMART.name)
+            }.getOrDefault(ShuffleMode.SMART),
+            shuffleAvoidRecent = prefs[Keys.SHUFFLE_AVOID_RECENT] ?: true,
+            shuffleReduceSameArtist = prefs[Keys.SHUFFLE_REDUCE_SAME_ARTIST] ?: true,
+            shuffleNoRepeatSession = prefs[Keys.SHUFFLE_NO_REPEAT_SESSION] ?: true,
+            shufflePrioritizeLeastPlayed = prefs[Keys.SHUFFLE_PRIORITIZE_LEAST_PLAYED] ?: false,
+            replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: false,
+            replayGainPreampDb = (prefs[Keys.REPLAY_GAIN_PREAMP_DB] ?: 0f).coerceIn(-6f, 6f),
+            audiobookModeEnabled = prefs[Keys.AUDIOBOOK_MODE_ENABLED] ?: false,
+            audiobookSpeed = (prefs[Keys.AUDIOBOOK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.5f),
+            homeSectionOrder = parseHomeSectionOrder(prefs[Keys.HOME_SECTION_ORDER]),
+            hiddenHomeSections = parseHomeSectionSet(prefs[Keys.HIDDEN_HOME_SECTIONS]),
+            enabledQuickActions = parseQuickActionsList(prefs[Keys.ENABLED_QUICK_ACTIONS])
         )
     }
 
@@ -701,6 +747,74 @@ class LumaPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.NOTIFICATION_PERMISSION_REQUESTED] = requested }
     }
 
+    suspend fun setShuffleMode(mode: ShuffleMode) {
+        context.dataStore.edit { it[Keys.SHUFFLE_MODE] = mode.name }
+    }
+
+    suspend fun setShuffleAvoidRecent(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHUFFLE_AVOID_RECENT] = enabled }
+    }
+
+    suspend fun setShuffleReduceSameArtist(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHUFFLE_REDUCE_SAME_ARTIST] = enabled }
+    }
+
+    suspend fun setShuffleNoRepeatSession(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHUFFLE_NO_REPEAT_SESSION] = enabled }
+    }
+
+    suspend fun setShufflePrioritizeLeastPlayed(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHUFFLE_PRIORITIZE_LEAST_PLAYED] = enabled }
+    }
+
+    suspend fun setReplayGainEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REPLAY_GAIN_ENABLED] = enabled }
+    }
+
+    suspend fun setReplayGainPreampDb(db: Float) {
+        context.dataStore.edit { it[Keys.REPLAY_GAIN_PREAMP_DB] = db.coerceIn(-6f, 6f) }
+    }
+
+    suspend fun setAudiobookModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUDIOBOOK_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setAudiobookSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.AUDIOBOOK_SPEED] = speed.coerceIn(0.5f, 2.5f) }
+    }
+
+    suspend fun setHomeSectionOrder(order: List<HomeSectionId>) {
+        context.dataStore.edit {
+            it[Keys.HOME_SECTION_ORDER] = order.distinct().joinToString(",") { s -> s.name }
+        }
+    }
+
+    suspend fun setHiddenHomeSections(hidden: Set<HomeSectionId>) {
+        context.dataStore.edit {
+            it[Keys.HIDDEN_HOME_SECTIONS] = hidden.joinToString(",") { s -> s.name }
+        }
+    }
+
+    suspend fun restoreDefaultHomeLayout() {
+        context.dataStore.edit {
+            it.remove(Keys.HOME_SECTION_ORDER)
+            it.remove(Keys.HIDDEN_HOME_SECTIONS)
+        }
+    }
+
+    suspend fun setEnabledQuickActions(actions: List<QuickActionId>) {
+        val safe = actions.distinct().ifEmpty { DEFAULT_ENABLED_QUICK_ACTIONS }
+        context.dataStore.edit {
+            it[Keys.ENABLED_QUICK_ACTIONS] = safe.joinToString(",") { a -> a.name }
+        }
+    }
+
+    suspend fun restoreDefaultQuickActions() {
+        context.dataStore.edit {
+            it.remove(Keys.ENABLED_QUICK_ACTIONS)
+        }
+    }
+
     suspend fun exportSettingsJson(): JSONObject {
         val s = settingsFlow.first()
         return JSONObject().apply {
@@ -757,6 +871,18 @@ class LumaPreferences(private val context: Context) {
             put("autoScanOnStart", s.autoScanOnStart)
             put("youtubeFallbackSearchMode", s.youtubeFallbackSearchMode.name)
             put("customBackgroundType", s.customBackgroundType.name)
+            put("shuffleMode", s.shuffleMode.name)
+            put("shuffleAvoidRecent", s.shuffleAvoidRecent)
+            put("shuffleReduceSameArtist", s.shuffleReduceSameArtist)
+            put("shuffleNoRepeatSession", s.shuffleNoRepeatSession)
+            put("shufflePrioritizeLeastPlayed", s.shufflePrioritizeLeastPlayed)
+            put("replayGainEnabled", s.replayGainEnabled)
+            put("replayGainPreampDb", s.replayGainPreampDb.toDouble())
+            put("audiobookModeEnabled", s.audiobookModeEnabled)
+            put("audiobookSpeed", s.audiobookSpeed.toDouble())
+            put("homeSectionOrder", s.homeSectionOrder.joinToString(",") { it.name })
+            put("hiddenHomeSections", s.hiddenHomeSections.joinToString(",") { it.name })
+            put("enabledQuickActions", s.enabledQuickActions.joinToString(",") { it.name })
         }
     }
 
@@ -855,6 +981,20 @@ class LumaPreferences(private val context: Context) {
                 runCatching { YouTubeFallbackSearchMode.valueOf(settingsObj.optString("youtubeFallbackSearchMode")) }.getOrNull()?.let {
                     prefs[Keys.YOUTUBE_FALLBACK_SEARCH_MODE] = it.name
                 }
+                runCatching { ShuffleMode.valueOf(settingsObj.optString("shuffleMode")) }.getOrNull()?.let {
+                    prefs[Keys.SHUFFLE_MODE] = it.name
+                }
+                if (settingsObj.has("shuffleAvoidRecent")) prefs[Keys.SHUFFLE_AVOID_RECENT] = settingsObj.optBoolean("shuffleAvoidRecent", true)
+                if (settingsObj.has("shuffleReduceSameArtist")) prefs[Keys.SHUFFLE_REDUCE_SAME_ARTIST] = settingsObj.optBoolean("shuffleReduceSameArtist", true)
+                if (settingsObj.has("shuffleNoRepeatSession")) prefs[Keys.SHUFFLE_NO_REPEAT_SESSION] = settingsObj.optBoolean("shuffleNoRepeatSession", true)
+                if (settingsObj.has("shufflePrioritizeLeastPlayed")) prefs[Keys.SHUFFLE_PRIORITIZE_LEAST_PLAYED] = settingsObj.optBoolean("shufflePrioritizeLeastPlayed", false)
+                if (settingsObj.has("replayGainEnabled")) prefs[Keys.REPLAY_GAIN_ENABLED] = settingsObj.optBoolean("replayGainEnabled", false)
+                if (settingsObj.has("replayGainPreampDb")) prefs[Keys.REPLAY_GAIN_PREAMP_DB] = settingsObj.optDouble("replayGainPreampDb", 0.0).toFloat().coerceIn(-6f, 6f)
+                if (settingsObj.has("audiobookModeEnabled")) prefs[Keys.AUDIOBOOK_MODE_ENABLED] = settingsObj.optBoolean("audiobookModeEnabled", false)
+                if (settingsObj.has("audiobookSpeed")) prefs[Keys.AUDIOBOOK_SPEED] = settingsObj.optDouble("audiobookSpeed", 1.0).toFloat().coerceIn(0.5f, 2.5f)
+                if (settingsObj.has("homeSectionOrder")) prefs[Keys.HOME_SECTION_ORDER] = settingsObj.optString("homeSectionOrder")
+                if (settingsObj.has("hiddenHomeSections")) prefs[Keys.HIDDEN_HOME_SECTIONS] = settingsObj.optString("hiddenHomeSections")
+                if (settingsObj.has("enabledQuickActions")) prefs[Keys.ENABLED_QUICK_ACTIONS] = settingsObj.optString("enabledQuickActions")
             }
 
             if (!restoredBackgroundPath.isNullOrBlank()) {

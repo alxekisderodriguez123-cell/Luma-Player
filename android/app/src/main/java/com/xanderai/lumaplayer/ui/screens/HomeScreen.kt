@@ -35,16 +35,22 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -75,9 +81,13 @@ import coil.request.videoFrameMillis
 import coil.size.Scale
 import com.xanderai.lumaplayer.data.model.AlbumGroup
 import com.xanderai.lumaplayer.data.model.AudioTrack
+import com.xanderai.lumaplayer.data.model.DEFAULT_ENABLED_QUICK_ACTIONS
+import com.xanderai.lumaplayer.data.model.DEFAULT_HOME_SECTION_ORDER
+import com.xanderai.lumaplayer.data.model.HomeSectionId
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.Playlist
+import com.xanderai.lumaplayer.data.model.QuickActionId
 import com.xanderai.lumaplayer.data.model.VideoItem
 import com.xanderai.lumaplayer.data.model.applyCustomOrder
 import com.xanderai.lumaplayer.ui.components.ArtworkThumbnail
@@ -128,7 +138,20 @@ fun HomeScreen(
     onPlayTracks: (List<AudioTrack>, Int) -> Unit,
     onPlayVideo: (VideoItem) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
-    onOpenAlbum: (String) -> Unit = {}
+    onOpenAlbum: (String) -> Unit = {},
+    tagsCount: Int = 0,
+    smartPlaylistsCount: Int = 0,
+    homeSectionOrder: List<HomeSectionId> = DEFAULT_HOME_SECTION_ORDER,
+    hiddenHomeSections: Set<HomeSectionId> = emptySet(),
+    enabledQuickActions: List<QuickActionId> = DEFAULT_ENABLED_QUICK_ACTIONS,
+    onNavigateTags: () -> Unit = {},
+    onNavigateSmartPlaylists: () -> Unit = {},
+    onNavigateStats: () -> Unit = {},
+    onShuffleByAlbum: () -> Unit = {},
+    onOpenAudiobookBookmarks: () -> Unit = {},
+    onOpenShuffleBlacklist: () -> Unit = {},
+    onOpenHomeLayoutCustomizer: () -> Unit = {},
+    onOpenQuickActionsCustomizer: () -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -159,10 +182,28 @@ fun HomeScreen(
     }
 
     val showPartialBanner = !permissionState.hasAllAccess && permissionState.promptCompleted
-    val homeHeaderCount = 7 +
+    val orderedVisibleSections = remember(homeSectionOrder, hiddenHomeSections) {
+        homeSectionOrder.filter { it !in hiddenHomeSections }
+    }
+    val showQuickActions = HomeSectionId.QUICK_ACTIONS in orderedVisibleSections
+    val playlistsVisible = HomeSectionId.PLAYLISTS in orderedVisibleSections
+    val visibleSectionsBeforePlaylists = remember(orderedVisibleSections, featuredAlbums.size, recentVideos.size) {
+        orderedVisibleSections.takeWhile { it != HomeSectionId.PLAYLISTS }.count { sec ->
+            when (sec) {
+                HomeSectionId.QUICK_ACTIONS -> false // rendered separately near top
+                HomeSectionId.RECENT -> true
+                HomeSectionId.LIBRARY_TOOLS -> true
+                HomeSectionId.ALBUMS -> featuredAlbums.isNotEmpty()
+                HomeSectionId.VIDEOS -> recentVideos.isNotEmpty()
+                HomeSectionId.PLAYLISTS -> false
+            }
+        }
+    }
+    val homeHeaderCount = 3 + // brand bar, hero now playing, youtube card
+        (if (showQuickActions) 1 else 0) +
         (if (showPartialBanner) 1 else 0) +
-        (if (featuredAlbums.isNotEmpty()) 1 else 0) +
-        (if (recentVideos.isNotEmpty()) 1 else 0)
+        visibleSectionsBeforePlaylists +
+        (if (playlistsVisible) 2 else 0) // playlists header + favorites card
 
     val playlistDragState = rememberLazyListDragReorderState(
         listState = listState,
@@ -267,6 +308,16 @@ fun HomeScreen(
                 Row {
                     IconButton(onClick = {
                         haptics.tick()
+                        onOpenHomeLayoutCustomizer()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Personalizar Inicio",
+                            tint = palette.textPrimary
+                        )
+                    }
+                    IconButton(onClick = {
+                        haptics.tick()
                         onOpenSearch()
                     }) {
                         Icon(
@@ -289,52 +340,85 @@ fun HomeScreen(
             }
         }
 
-        // Quick Action Shortcuts
-        item(key = "home_shortcuts", contentType = "shortcuts") {
-            val shortcuts = remember(playbackState.queue.size, favoriteCount) {
-                listOf(
-                    Triple("YouTube", Icons.Rounded.PlayCircle, onNavigateYouTube),
-                    Triple("Cola (${playbackState.queue.size})", Icons.Rounded.QueueMusic, onNavigateQueue),
-                    Triple("Ecualizador", Icons.Rounded.Equalizer, onNavigateEqualizer),
-                    Triple("Favoritos ($favoriteCount)", Icons.Rounded.Favorite, onNavigateFavorites),
-                    Triple("Explorar", Icons.Rounded.Explore, onOpenSearch)
-                )
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    items = shortcuts,
-                    key = { it.first },
-                    contentType = { "shortcut_pill" }
-                ) { (label, icon, action) ->
-                    LiquidGlassCard(
-                        cornerRadius = 16.dp,
-                        tier = LumaGlassTier.ROW,
-                        onClick = {
-                            haptics.tick()
-                            action()
+        // Customizable Quick Action Shortcuts
+        if (showQuickActions) {
+            item(key = "home_shortcuts", contentType = "shortcuts") {
+                val shortcuts = remember(enabledQuickActions, playbackState.queue.size, favoriteCount) {
+                    enabledQuickActions.map { id ->
+                        when (id) {
+                            QuickActionId.SEARCH -> Triple("Buscar", Icons.Rounded.Search, onOpenSearch)
+                            QuickActionId.FAVORITES -> Triple("Favoritos ($favoriteCount)", Icons.Rounded.Favorite, onNavigateFavorites)
+                            QuickActionId.PLAYLISTS -> Triple("Playlists", Icons.Rounded.QueueMusic, onNavigatePlaylists)
+                            QuickActionId.TAGS -> Triple("Etiquetas", Icons.Rounded.Label, onNavigateTags)
+                            QuickActionId.SMART_LISTS -> Triple("Inteligentes", Icons.Rounded.AutoAwesome, onNavigateSmartPlaylists)
+                            QuickActionId.STATS -> Triple("Estadísticas", Icons.Rounded.BarChart, onNavigateStats)
+                            QuickActionId.SHUFFLE_ALBUM -> Triple("Álbum al azar", Icons.Rounded.Shuffle, onShuffleByAlbum)
+                            QuickActionId.QUEUE -> Triple("Cola (${playbackState.queue.size})", Icons.Rounded.QueueMusic, onNavigateQueue)
+                            QuickActionId.EQUALIZER -> Triple("Ecualizador", Icons.Rounded.Equalizer, onNavigateEqualizer)
+                            QuickActionId.AUDIOBOOK -> Triple("Audiolibro", Icons.Rounded.Bookmark, onOpenAudiobookBookmarks)
+                            QuickActionId.BLACKLIST -> Triple("Exclusiones", Icons.Rounded.Block, onOpenShuffleBlacklist)
+                            QuickActionId.YOUTUBE -> Triple("YouTube", Icons.Rounded.PlayCircle, onNavigateYouTube)
                         }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = shortcuts,
+                        key = { it.first },
+                        contentType = { "shortcut_pill" }
+                    ) { (label, icon, action) ->
+                        LiquidGlassCard(
+                            cornerRadius = 16.dp,
+                            tier = LumaGlassTier.ROW,
+                            onClick = {
+                                haptics.tick()
+                                action()
+                            }
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = label,
-                                tint = palette.accentSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = label,
-                                color = palette.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = palette.accentSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = label,
+                                    color = palette.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    item(key = "shortcut_customize") {
+                        LiquidGlassCard(
+                            cornerRadius = 16.dp,
+                            tier = LumaGlassTier.ROW,
+                            onClick = {
+                                haptics.tick()
+                                onOpenQuickActionsCustomizer()
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "Configurar acciones rápidas",
+                                    tint = palette.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -506,260 +590,338 @@ fun HomeScreen(
             }
         }
 
-        // Recientes Cover Flow 3D Carousel
-        item(key = "home_recents_section", contentType = "recents") {
-            Column {
-                SectionHeader(
-                    title = "Recientes",
-                    actionLabel = "Ver todo",
-                    onAction = onNavigateMusic
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                if (featuredRecents.isEmpty()) {
-                    LiquidGlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                    ) {
-                        Text(
-                            text = "Aún no se detectaron pistas locales. Agrega archivos de audio al dispositivo.",
-                            color = palette.textSecondary,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                } else {
-                    CoverFlowCarousel(
-                        items = featuredRecents,
-                        key = { _, t -> "recent_${t.id}" },
-                        baseCardWidth = 154.dp,
-                        onItemClick = { idx, _ -> onPlayTracks(featuredRecents, idx) },
-                        contentType = "recent_track"
-                    ) { _, track, isCentered, cardWidth, onCardClick ->
-                        val isTrackPlaying = track.id == playbackState.currentMediaId
-                        LiquidGlassCard(
-                            cornerRadius = 20.dp,
-                            strong = isCentered || isTrackPlaying,
-                            tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
-                            enableBackdropBlur = false,
-                            onClick = onCardClick,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (isTrackPlaying) {
-                                        Modifier.border(
-                                            BorderStroke(1.5.dp, palette.accentSecondary.copy(alpha = 0.78f)),
-                                            RoundedCornerShape(20.dp)
-                                        )
-                                    } else Modifier
-                                )
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Box {
-                                    ArtworkThumbnail(
-                                        artUri = track.albumArtUri,
-                                        title = track.title,
+        orderedVisibleSections.forEach { sec ->
+            when (sec) {
+                HomeSectionId.RECENT -> {
+                    // Recientes Cover Flow 3D Carousel
+                    item(key = "home_recents_section", contentType = "recents") {
+                        Column {
+                            SectionHeader(
+                                title = "Recientes",
+                                actionLabel = "Ver todo",
+                                onAction = onNavigateMusic
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (featuredRecents.isEmpty()) {
+                                LiquidGlassCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp)
+                                ) {
+                                    Text(
+                                        text = "Aún no se detectaron pistas locales. Agrega archivos de audio al dispositivo.",
+                                        color = palette.textSecondary,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(16.dp)
+                                    )
+                                }
+                            } else {
+                                CoverFlowCarousel(
+                                    items = featuredRecents,
+                                    key = { _, t -> "recent_${t.id}" },
+                                    baseCardWidth = 154.dp,
+                                    onItemClick = { idx, _ -> onPlayTracks(featuredRecents, idx) },
+                                    contentType = "recent_track"
+                                ) { _, track, isCentered, cardWidth, onCardClick ->
+                                    val isTrackPlaying = track.id == playbackState.currentMediaId
+                                    LiquidGlassCard(
+                                        cornerRadius = 20.dp,
+                                        strong = isCentered || isTrackPlaying,
+                                        tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
+                                        enableBackdropBlur = false,
+                                        onClick = onCardClick,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(cardWidth - 20.dp),
-                                        cornerRadius = 14.dp,
-                                        targetSizeDp = 156.dp
-                                    )
-                                    if (isTrackPlaying) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(8.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(Color.Black.copy(alpha = 0.65f))
-                                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                                        ) {
-                                            MiniEqualizerIndicator(
-                                                isPlaying = playbackState.isPlaying,
-                                                accentColor = palette.accentSecondary
+                                            .then(
+                                                if (isTrackPlaying) {
+                                                    Modifier.border(
+                                                        BorderStroke(1.5.dp, palette.accentSecondary.copy(alpha = 0.78f)),
+                                                        RoundedCornerShape(20.dp)
+                                                    )
+                                                } else Modifier
+                                            )
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Box {
+                                                ArtworkThumbnail(
+                                                    artUri = track.albumArtUri,
+                                                    title = track.title,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(cardWidth - 20.dp),
+                                                    cornerRadius = 14.dp,
+                                                    targetSizeDp = 154.dp
+                                                )
+                                                if (isTrackPlaying) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .padding(6.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(Color.Black.copy(alpha = 0.6f))
+                                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                    ) {
+                                                        MiniEqualizerIndicator(
+                                                            isPlaying = playbackState.isPlaying,
+                                                            accentColor = palette.accentSecondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = track.title,
+                                                color = if (isTrackPlaying) palette.accentSecondary else palette.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = track.artist,
+                                                color = palette.textSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = track.title,
-                                    color = if (isTrackPlaying) palette.accentSecondary else palette.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = track.artist,
-                                    color = palette.textSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
                 }
-            }
-        }
-
-        // Álbumes destacados Cover Flow 3D
-        if (featuredAlbums.isNotEmpty()) {
-            item(key = "home_albums_section", contentType = "albums") {
-                Column {
-                    SectionHeader(
-                        title = "Álbumes destacados",
-                        actionLabel = "Ver todo",
-                        onAction = onNavigateMusic
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    CoverFlowCarousel(
-                        items = featuredAlbums,
-                        key = { _, a -> "home_alb_${a.albumId}_${a.name}" },
-                        baseCardWidth = 156.dp,
-                        onItemClick = { _, album -> onOpenAlbum("${album.albumId}_${album.name}") },
-                        contentType = "featured_album"
-                    ) { _, album, isCentered, cardWidth, onCardClick ->
-                        val containsPlaying = album.tracks.any { it.id == playbackState.currentMediaId }
-                        LiquidGlassCard(
-                            cornerRadius = 20.dp,
-                            strong = isCentered || containsPlaying,
-                            tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
-                            enableBackdropBlur = false,
-                            onClick = onCardClick,
+                HomeSectionId.LIBRARY_TOOLS -> {
+                    item(key = "home_library_tools", contentType = "library_tools") {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(
-                                    if (containsPlaying) {
-                                        Modifier.border(
-                                            BorderStroke(1.5.dp, palette.accentSecondary.copy(alpha = 0.72f)),
-                                            RoundedCornerShape(20.dp)
-                                        )
-                                    } else Modifier
-                                )
+                                .padding(horizontal = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                ArtworkThumbnail(
-                                    artUri = album.artUri,
-                                    title = album.name,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(cardWidth - 20.dp),
-                                    cornerRadius = 14.dp,
-                                    targetSizeDp = 156.dp
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = album.name,
-                                    color = if (containsPlaying) palette.accentSecondary else palette.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${album.artist} · ${album.tracks.size}",
-                                    color = palette.textSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Vídeos locales Cover Flow 3D Carousel
-        if (recentVideos.isNotEmpty()) {
-            item(key = "home_videos_section", contentType = "videos") {
-                Column {
-                    SectionHeader(
-                        title = "Vídeos recientes",
-                        actionLabel = "Ver todo",
-                        onAction = onNavigateVideos
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    CoverFlowCarousel(
-                        items = recentVideos,
-                        key = { _, v -> "home_vid_${v.id}" },
-                        baseCardWidth = 192.dp,
-                        onItemClick = { _, video -> onPlayVideo(video) },
-                        contentType = "recent_video"
-                    ) { _, video, isCentered, _, onCardClick ->
-                        val videoReq = remember(context, video.contentUri, videoThumbW, videoThumbH) {
-                            ImageRequest.Builder(context)
-                                .data(video.contentUri)
-                                .videoFrameMillis(1500)
-                                .size(videoThumbW, videoThumbH)
-                                .scale(Scale.FILL)
-                                .allowRgb565(true)
-                                .crossfade(false)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .build()
-                        }
-                        LiquidGlassCard(
-                            cornerRadius = 20.dp,
-                            strong = isCentered,
-                            tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
-                            enableBackdropBlur = false,
-                            onClick = onCardClick,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(9.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(106.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(palette.backgroundMid),
-                                    contentAlignment = Alignment.Center
+                            Text(
+                                text = "Organización inteligente",
+                                color = palette.textPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                LiquidGlassCard(
+                                    modifier = Modifier.weight(1f),
+                                    cornerRadius = 18.dp,
+                                    tier = LumaGlassTier.ROW,
+                                    enableBackdropBlur = false,
+                                    onClick = {
+                                        haptics.tick()
+                                        onNavigateTags()
+                                    }
                                 ) {
-                                    AsyncImage(
-                                        model = videoReq,
-                                        contentDescription = video.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Text(
-                                        text = formatDuration(video.durationMs),
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(6.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color.Black.copy(alpha = 0.65f))
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                                    )
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.Label, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
+                                        Text("Etiquetas", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("$tagsCount creadas", color = palette.textMuted, fontSize = 10.sp)
+                                    }
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = video.title,
-                                    color = palette.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = video.folderName,
-                                    color = palette.textMuted,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                LiquidGlassCard(
+                                    modifier = Modifier.weight(1f),
+                                    cornerRadius = 18.dp,
+                                    tier = LumaGlassTier.ROW,
+                                    enableBackdropBlur = false,
+                                    onClick = {
+                                        haptics.tick()
+                                        onNavigateSmartPlaylists()
+                                    }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
+                                        Text("Inteligentes", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("$smartPlaylistsCount listas", color = palette.textMuted, fontSize = 10.sp)
+                                    }
+                                }
+                                LiquidGlassCard(
+                                    modifier = Modifier.weight(1f),
+                                    cornerRadius = 18.dp,
+                                    tier = LumaGlassTier.ROW,
+                                    enableBackdropBlur = false,
+                                    onClick = {
+                                        haptics.tick()
+                                        onNavigateStats()
+                                    }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.BarChart, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
+                                        Text("Estadísticas", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("Ver resumen", color = palette.textMuted, fontSize = 10.sp)
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                HomeSectionId.ALBUMS -> {
+                    if (featuredAlbums.isNotEmpty()) {
+                        item(key = "home_albums_section", contentType = "albums") {
+                            Column {
+                                SectionHeader(
+                                    title = "Álbumes destacados",
+                                    actionLabel = "Ver todo",
+                                    onAction = onNavigateMusic
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                CoverFlowCarousel(
+                                    items = featuredAlbums,
+                                    key = { _, a -> "home_alb_${a.albumId}_${a.name}" },
+                                    baseCardWidth = 156.dp,
+                                    onItemClick = { _, album -> onOpenAlbum("${album.albumId}_${album.name}") },
+                                    contentType = "featured_album"
+                                ) { _, album, isCentered, cardWidth, onCardClick ->
+                                    val containsPlaying = album.tracks.any { it.id == playbackState.currentMediaId }
+                                    LiquidGlassCard(
+                                        cornerRadius = 20.dp,
+                                        strong = isCentered || containsPlaying,
+                                        tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
+                                        enableBackdropBlur = false,
+                                        onClick = onCardClick,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (containsPlaying) {
+                                                    Modifier.border(
+                                                        BorderStroke(1.5.dp, palette.accentSecondary.copy(alpha = 0.72f)),
+                                                        RoundedCornerShape(20.dp)
+                                                    )
+                                                } else Modifier
+                                            )
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            ArtworkThumbnail(
+                                                artUri = album.artUri,
+                                                title = album.name,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(cardWidth - 20.dp),
+                                                cornerRadius = 14.dp,
+                                                targetSizeDp = 156.dp
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = album.name,
+                                                color = if (containsPlaying) palette.accentSecondary else palette.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${album.artist} · ${album.tracks.size}",
+                                                color = palette.textSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HomeSectionId.VIDEOS -> {
+                    if (recentVideos.isNotEmpty()) {
+                        item(key = "home_videos_section", contentType = "videos") {
+                            Column {
+                                SectionHeader(
+                                    title = "Vídeos recientes",
+                                    actionLabel = "Ver todo",
+                                    onAction = onNavigateVideos
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                CoverFlowCarousel(
+                                    items = recentVideos,
+                                    key = { _, v -> "home_vid_${v.id}" },
+                                    baseCardWidth = 192.dp,
+                                    onItemClick = { _, video -> onPlayVideo(video) },
+                                    contentType = "recent_video"
+                                ) { _, video, isCentered, _, onCardClick ->
+                                    val videoReq = remember(context, video.contentUri, videoThumbW, videoThumbH) {
+                                        ImageRequest.Builder(context)
+                                            .data(video.contentUri)
+                                            .videoFrameMillis(1500)
+                                            .size(videoThumbW, videoThumbH)
+                                            .scale(Scale.FILL)
+                                            .allowRgb565(true)
+                                            .crossfade(false)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .build()
+                                    }
+                                    LiquidGlassCard(
+                                        cornerRadius = 20.dp,
+                                        strong = isCentered,
+                                        tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
+                                        enableBackdropBlur = false,
+                                        onClick = onCardClick,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(9.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(106.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(palette.backgroundMid),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                AsyncImage(
+                                                    model = videoReq,
+                                                    contentDescription = video.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                                Text(
+                                                    text = formatDuration(video.durationMs),
+                                                    color = Color.White,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(6.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color.Black.copy(alpha = 0.65f))
+                                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = video.title,
+                                                color = palette.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = video.folderName,
+                                                color = palette.textMuted,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HomeSectionId.QUICK_ACTIONS, HomeSectionId.PLAYLISTS -> Unit
             }
         }
 
+        if (playlistsVisible) {
         // Tus Playlists Header
         item(key = "home_playlists_header", contentType = "section_header") {
             SectionHeader(
@@ -933,6 +1095,7 @@ fun HomeScreen(
                     )
                 }
             }
+        }
         }
     }
     }

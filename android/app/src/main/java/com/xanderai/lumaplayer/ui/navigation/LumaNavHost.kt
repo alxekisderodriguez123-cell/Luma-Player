@@ -79,6 +79,7 @@ import com.xanderai.lumaplayer.data.model.EqualizerState
 import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.MediaKind
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
+import com.xanderai.lumaplayer.data.model.ShuffleConfig
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
 import com.xanderai.lumaplayer.data.preferences.AppSettings
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
@@ -95,14 +96,24 @@ import com.xanderai.lumaplayer.ui.components.LiquidGlassBottomNav
 import com.xanderai.lumaplayer.ui.components.LumaBackdrop
 import com.xanderai.lumaplayer.ui.components.MiniPlayerBar
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.screens.AssignTagsDialog
+import com.xanderai.lumaplayer.ui.screens.AudioTechInfoDialog
+import com.xanderai.lumaplayer.ui.screens.AudiobookBookmarksDialog
+import com.xanderai.lumaplayer.ui.screens.BatchMetadataEditorDialog
 import com.xanderai.lumaplayer.ui.screens.EqualizerScreen
 import com.xanderai.lumaplayer.ui.screens.ExpandedPlayerScreen
+import com.xanderai.lumaplayer.ui.screens.HomeLayoutCustomizerDialog
 import com.xanderai.lumaplayer.ui.screens.HomeScreen
+import com.xanderai.lumaplayer.ui.screens.ListeningStatsScreen
 import com.xanderai.lumaplayer.ui.screens.MusicLibraryScreen
 import com.xanderai.lumaplayer.ui.screens.PlaylistsScreen
 import com.xanderai.lumaplayer.ui.screens.QueueScreen
+import com.xanderai.lumaplayer.ui.screens.QuickActionsCustomizerDialog
 import com.xanderai.lumaplayer.ui.screens.SettingsScreen
+import com.xanderai.lumaplayer.ui.screens.ShuffleAndBlacklistDialog
+import com.xanderai.lumaplayer.ui.screens.SmartPlaylistsScreen
 import com.xanderai.lumaplayer.ui.screens.SplashScreen
+import com.xanderai.lumaplayer.ui.screens.TagsManagerScreen
 import com.xanderai.lumaplayer.ui.screens.VideoLibraryScreen
 import com.xanderai.lumaplayer.ui.screens.VideoPlayerScreen
 import com.xanderai.lumaplayer.ui.screens.YouTubePlayerScreen
@@ -193,6 +204,14 @@ fun LumaNavHost(
     val excludedPaths by app.repository.excludedPathsFlow.collectAsState(initial = emptyList())
     val customOrders by app.repository.customOrdersFlow.collectAsState(initial = emptyMap())
     val backupState by app.backupManager.uiState.collectAsState()
+    val tags by app.repository.tagsFlow.collectAsState(initial = emptyList())
+    val trackTagIdsMap by app.repository.trackTagIdsMapFlow.collectAsState(initial = emptyMap())
+    val smartPlaylists by app.repository.smartPlaylistsFlow.collectAsState(initial = emptyList())
+    val playEvents by app.repository.playEventsFlow.collectAsState(initial = emptyList())
+    val trackStatsMap by app.repository.trackStatsMapFlow.collectAsState(initial = emptyMap())
+    val blacklist by app.repository.blacklistFlow.collectAsState(initial = emptyList())
+    val audioPositionsMap by app.repository.audioPositionsMapFlow.collectAsState(initial = emptyMap())
+    val liveProgress by app.playbackController.progressState.collectAsState()
 
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -205,6 +224,15 @@ fun LumaNavHost(
     var pendingAlbumKey by remember { mutableStateOf<String?>(null) }
     var currentLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var dynamicPalette by remember { mutableStateOf(fallbackDynamic) }
+
+    // Expansion dialogs state
+    var techInfoTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var assignTagsTracks by remember { mutableStateOf<List<AudioTrack>?>(null) }
+    var batchEditTracks by remember { mutableStateOf<List<AudioTrack>?>(null) }
+    var showShuffleDialog by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
+    var showHomeLayoutDialog by remember { mutableStateOf(false) }
+    var showQuickActionsDialog by remember { mutableStateOf(false) }
 
     // Permanent deletion states & launchers
     var pendingDeleteTrack by remember { mutableStateOf<AudioTrack?>(null) }
@@ -858,7 +886,31 @@ fun LumaNavHost(
                                         launchSingleTop = true
                                         restoreState = true
                                     }
-                                }
+                                },
+                                tagsCount = tags.size,
+                                smartPlaylistsCount = smartPlaylists.size,
+                                homeSectionOrder = settings.homeSectionOrder,
+                                hiddenHomeSections = settings.hiddenHomeSections,
+                                enabledQuickActions = settings.enabledQuickActions,
+                                onNavigateTags = { navController.navigate("tags") },
+                                onNavigateSmartPlaylists = { navController.navigate("smart_playlists") },
+                                onNavigateStats = { navController.navigate("stats") },
+                                onShuffleByAlbum = {
+                                    if (tracks.isNotEmpty()) {
+                                        app.playbackController.playAlbumShuffle(tracks)
+                                    }
+                                },
+                                onOpenAudiobookBookmarks = {
+                                    if (playbackState.currentKind == MediaKind.AUDIO && playbackState.currentMediaId != null) {
+                                        showBookmarksDialog = true
+                                    } else {
+                                        noticeDialogTitle = "Audiolibro y marcadores"
+                                        noticeDialogMessage = "Reproduce una pista de audio o audiolibro para guardar marcadores."
+                                    }
+                                },
+                                onOpenShuffleBlacklist = { showShuffleDialog = true },
+                                onOpenHomeLayoutCustomizer = { showHomeLayoutDialog = true },
+                                onOpenQuickActionsCustomizer = { showQuickActionsDialog = true }
                             )
                         }
 
@@ -903,7 +955,19 @@ fun LumaNavHost(
                                 scope.launch { app.repository.addExcludedPath(path) }
                             },
                             youtubeFallbackMode = settings.youtubeFallbackSearchMode,
-                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) }
+                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) },
+                            tags = tags,
+                            trackTagIdsMap = trackTagIdsMap,
+                            trackStatsMap = trackStatsMap,
+                            audioPositionsMap = audioPositionsMap,
+                            onShuffleByAlbum = { list -> app.playbackController.playAlbumShuffle(list) },
+                            onOpenAssignTags = { list -> assignTagsTracks = list },
+                            onOpenBatchEdit = { list -> batchEditTracks = list },
+                            onOpenTechInfo = { t -> techInfoTrack = t },
+                            onBlacklistTrack = { t -> scope.launch { app.repository.blacklistTrack(t) } },
+                            onBlacklistTracks = { list -> scope.launch { app.repository.blacklistTracks(list) } },
+                            onBlacklistArtist = { artist -> scope.launch { app.repository.blacklistArtist(artist) } },
+                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) }
                         )
                     }
 
@@ -948,7 +1012,19 @@ fun LumaNavHost(
                                 scope.launch { app.repository.addExcludedPath(path) }
                             },
                             youtubeFallbackMode = settings.youtubeFallbackSearchMode,
-                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) }
+                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) },
+                            tags = tags,
+                            trackTagIdsMap = trackTagIdsMap,
+                            trackStatsMap = trackStatsMap,
+                            audioPositionsMap = audioPositionsMap,
+                            onShuffleByAlbum = { list -> app.playbackController.playAlbumShuffle(list) },
+                            onOpenAssignTags = { list -> assignTagsTracks = list },
+                            onOpenBatchEdit = { list -> batchEditTracks = list },
+                            onOpenTechInfo = { t -> techInfoTrack = t },
+                            onBlacklistTrack = { t -> scope.launch { app.repository.blacklistTrack(t) } },
+                            onBlacklistTracks = { list -> scope.launch { app.repository.blacklistTracks(list) } },
+                            onBlacklistArtist = { artist -> scope.launch { app.repository.blacklistArtist(artist) } },
+                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) }
                         )
                     }
 
@@ -995,7 +1071,19 @@ fun LumaNavHost(
                                 scope.launch { app.repository.addExcludedPath(path) }
                             },
                             youtubeFallbackMode = settings.youtubeFallbackSearchMode,
-                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) }
+                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) },
+                            tags = tags,
+                            trackTagIdsMap = trackTagIdsMap,
+                            trackStatsMap = trackStatsMap,
+                            audioPositionsMap = audioPositionsMap,
+                            onShuffleByAlbum = { list -> app.playbackController.playAlbumShuffle(list) },
+                            onOpenAssignTags = { list -> assignTagsTracks = list },
+                            onOpenBatchEdit = { list -> batchEditTracks = list },
+                            onOpenTechInfo = { t -> techInfoTrack = t },
+                            onBlacklistTrack = { t -> scope.launch { app.repository.blacklistTrack(t) } },
+                            onBlacklistTracks = { list -> scope.launch { app.repository.blacklistTracks(list) } },
+                            onBlacklistArtist = { artist -> scope.launch { app.repository.blacklistArtist(artist) } },
+                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) }
                         )
                     }
 
@@ -1293,7 +1381,20 @@ fun LumaNavHost(
                             onDeleteProfile = { profileId ->
                                 configProfiles = ConfigurationProfileStore.deleteProfile(context, profileId)
                                 activeProfileId = ConfigurationProfileStore.getActiveProfileId(context)
-                            }
+                            },
+                            onSetReplayGainEnabled = { v -> scope.launch { app.preferences.setReplayGainEnabled(v) } },
+                            onSetReplayGainPreampDb = { v -> scope.launch { app.preferences.setReplayGainPreampDb(v) } },
+                            onSetAudiobookModeEnabled = { v -> scope.launch { app.preferences.setAudiobookModeEnabled(v) } },
+                            onSetAudiobookSpeed = { v ->
+                                scope.launch { app.preferences.setAudiobookSpeed(v) }
+                                if (settings.audiobookModeEnabled) app.playbackController.setPlaybackSpeed(v)
+                            },
+                            onOpenShuffleBlacklist = { showShuffleDialog = true },
+                            onOpenHomeLayoutCustomizer = { showHomeLayoutDialog = true },
+                            onOpenQuickActionsCustomizer = { showQuickActionsDialog = true },
+                            onOpenTags = { navController.navigate("tags") },
+                            onOpenSmartPlaylists = { navController.navigate("smart_playlists") },
+                            onOpenStats = { navController.navigate("stats") }
                         )
                     }
 
@@ -1371,7 +1472,19 @@ fun LumaNavHost(
                             canDeleteCurrentTrack = currentAudioTrack != null,
                             onDeleteCurrentTrack = {
                                 currentAudioTrack?.let { startPermanentDeleteFlow(it) }
-                            }
+                            },
+                            audiobookModeEnabled = settings.audiobookModeEnabled,
+                            audiobookSpeed = settings.audiobookSpeed,
+                            replayGainEnabled = settings.replayGainEnabled,
+                            onSeekBy = { delta ->
+                                val nextPos = (liveProgress.positionMs + delta).coerceIn(0L, liveProgress.durationMs.coerceAtLeast(0L))
+                                app.playbackController.seekTo(nextPos)
+                            },
+                            onOpenTechInfo = currentAudioTrack?.let { t -> { techInfoTrack = t } },
+                            onOpenAssignTags = currentAudioTrack?.let { t -> { assignTagsTracks = listOf(t) } },
+                            onBlacklistCurrentTrack = currentAudioTrack?.let { t -> { scope.launch { app.repository.blacklistTrack(t) } } },
+                            onOpenAudiobookBookmarks = if (currentAudioTrack != null) ({ showBookmarksDialog = true }) else null,
+                            onOpenShuffleSettings = { showShuffleDialog = true }
                         )
                     }
 
@@ -1420,7 +1533,9 @@ fun LumaNavHost(
                                 scope.launch {
                                     app.repository.createPlaylistFromQueue(name, playbackState.queue)
                                 }
-                            }
+                            },
+                            onShuffleQueueNow = { app.playbackController.shuffleCurrentQueueNow() },
+                            onOpenShuffleSettings = { showShuffleDialog = true }
                         )
                     }
 
@@ -1428,10 +1543,56 @@ fun LumaNavHost(
                         val eqState by app.preferences.equalizerFlow.collectAsState(initial = EqualizerState())
                         EqualizerScreen(
                             state = eqState,
+                            replayGainEnabled = settings.replayGainEnabled,
+                            replayGainDb = playbackState.currentReplayGainDb,
+                            onToggleReplayGain = { v -> scope.launch { app.preferences.setReplayGainEnabled(v) } },
                             onBack = { navController.popBackStack() },
                             onUpdateState = { next ->
                                 scope.launch { app.preferences.saveEqualizerState(next) }
                             }
+                        )
+                    }
+
+                    composable("tags") {
+                        TagsManagerScreen(
+                            tags = tags,
+                            allTracks = tracks,
+                            trackTagIdsMap = trackTagIdsMap,
+                            onBack = { navController.popBackStack() },
+                            onCreateTag = { name, color -> scope.launch { app.repository.createTag(name, color) } },
+                            onUpdateTag = { tag -> scope.launch { app.repository.updateTag(tag) } },
+                            onDeleteTag = { id -> scope.launch { app.repository.deleteTag(id) } },
+                            onPlayTracks = { list, idx -> app.playbackController.playTracks(list, idx) },
+                            onShuffleTracks = { list -> app.playbackController.playSmartShuffle(list) },
+                            onOpenAssignTracks = { list -> assignTagsTracks = list }
+                        )
+                    }
+
+                    composable("smart_playlists") {
+                        SmartPlaylistsScreen(
+                            smartPlaylists = smartPlaylists,
+                            allTracks = tracks,
+                            tags = tags,
+                            trackTagIdsMap = trackTagIdsMap,
+                            trackStatsMap = trackStatsMap,
+                            onBack = { navController.popBackStack() },
+                            onCreateSmartPlaylist = { name, mode, rules ->
+                                scope.launch { app.repository.createSmartPlaylist(name, mode, rules) }
+                            },
+                            onUpdateSmartPlaylist = { pl -> scope.launch { app.repository.updateSmartPlaylist(pl) } },
+                            onDeleteSmartPlaylist = { id -> scope.launch { app.repository.deleteSmartPlaylist(id) } },
+                            onPlayTracks = { list, idx -> app.playbackController.playTracks(list, idx) },
+                            onShuffleTracks = { list -> app.playbackController.playSmartShuffle(list) }
+                        )
+                    }
+
+                    composable("stats") {
+                        ListeningStatsScreen(
+                            allTracks = tracks,
+                            playEvents = playEvents,
+                            onBack = { navController.popBackStack() },
+                            onPlayTracks = { list, idx -> app.playbackController.playTracks(list, idx) },
+                            onClearStats = { scope.launch { app.repository.clearAllPlayEvents() } }
                         )
                     }
 
@@ -1474,7 +1635,17 @@ fun LumaNavHost(
                         YouTubePlayerScreen(
                             videoId = videoId,
                             videoItem = selectedVideo,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onRecordOnlinePlay = { vid, title, channel, listenedMs ->
+                                scope.launch {
+                                    app.repository.recordOnlinePlayEvent(
+                                        externalKey = vid,
+                                        title = title,
+                                        channelOrArtist = channel,
+                                        listenedMs = listenedMs
+                                    )
+                                }
+                            }
                         )
                     }
                 }
@@ -1577,6 +1748,112 @@ fun LumaNavHost(
                     Text("Aceptar")
                 }
             }
+        )
+    }
+
+    techInfoTrack?.let { t ->
+        AudioTechInfoDialog(
+            track = t,
+            loadInfo = { app.repository.readAudioTechnicalInfo(it) },
+            onDismiss = { techInfoTrack = null }
+        )
+    }
+
+    assignTagsTracks?.let { list ->
+        AssignTagsDialog(
+            tracks = list,
+            allTags = tags,
+            trackTagIdsMap = trackTagIdsMap,
+            onDismiss = { assignTagsTracks = null },
+            onCreateTag = { name, color -> scope.launch { app.repository.createTag(name, color) } },
+            onSave = { ids, tagIds -> scope.launch { app.repository.assignTagsToTracks(ids, tagIds) } }
+        )
+    }
+
+    batchEditTracks?.let { list ->
+        BatchMetadataEditorDialog(
+            tracks = list,
+            onDismiss = { batchEditTracks = null },
+            onApply = { update, coverUri ->
+                scope.launch {
+                    app.repository.updateTracksBatchMetadata(list, update, coverUri)
+                    noticeDialogTitle = "Metadatos actualizados"
+                    noticeDialogMessage = "Se aplicaron los campos seleccionados a ${list.size} canciones."
+                }
+            }
+        )
+    }
+
+    if (showShuffleDialog) {
+        ShuffleAndBlacklistDialog(
+            config = ShuffleConfig(
+                mode = settings.shuffleMode,
+                avoidRecent = settings.shuffleAvoidRecent,
+                reduceSameArtist = settings.shuffleReduceSameArtist,
+                noRepeatSession = settings.shuffleNoRepeatSession,
+                prioritizeLeastPlayed = settings.shufflePrioritizeLeastPlayed
+            ),
+            blacklist = blacklist,
+            onDismiss = { showShuffleDialog = false },
+            onUpdateConfig = { next ->
+                scope.launch {
+                    app.preferences.setShuffleMode(next.mode)
+                    app.preferences.setShuffleAvoidRecent(next.avoidRecent)
+                    app.preferences.setShuffleReduceSameArtist(next.reduceSameArtist)
+                    app.preferences.setShuffleNoRepeatSession(next.noRepeatSession)
+                    app.preferences.setShufflePrioritizeLeastPlayed(next.prioritizeLeastPlayed)
+                }
+            },
+            onRemoveBlacklistEntry = { key -> scope.launch { app.repository.removeBlacklistEntry(key) } }
+        )
+    }
+
+    if (showBookmarksDialog && playbackState.currentKind == MediaKind.AUDIO && playbackState.currentMediaId != null) {
+        val currentTrackId = playbackState.currentMediaId!!
+        val bookmarks by remember(currentTrackId) {
+            app.repository.audiobookBookmarksFlow(currentTrackId)
+        }.collectAsState(initial = emptyList())
+        AudiobookBookmarksDialog(
+            trackTitle = playbackState.currentTitle,
+            currentPositionMs = liveProgress.positionMs,
+            speed = settings.audiobookSpeed,
+            bookmarks = bookmarks,
+            onDismiss = { showBookmarksDialog = false },
+            onSeekBy = { delta ->
+                val nextPos = (liveProgress.positionMs + delta).coerceIn(0L, liveProgress.durationMs.coerceAtLeast(0L))
+                app.playbackController.seekTo(nextPos)
+            },
+            onSeekTo = { pos -> app.playbackController.seekTo(pos) },
+            onChangeSpeed = { sp ->
+                scope.launch { app.preferences.setAudiobookSpeed(sp) }
+                app.playbackController.setPlaybackSpeed(sp)
+            },
+            onAddBookmark = { pos, note ->
+                scope.launch { app.repository.addAudiobookBookmark(currentTrackId, pos, note) }
+            },
+            onDeleteBookmark = { id ->
+                scope.launch { app.repository.deleteAudiobookBookmark(id) }
+            }
+        )
+    }
+
+    if (showHomeLayoutDialog) {
+        HomeLayoutCustomizerDialog(
+            sectionOrder = settings.homeSectionOrder,
+            hiddenSections = settings.hiddenHomeSections,
+            onDismiss = { showHomeLayoutDialog = false },
+            onUpdateOrder = { order -> scope.launch { app.preferences.setHomeSectionOrder(order) } },
+            onUpdateHidden = { hidden -> scope.launch { app.preferences.setHiddenHomeSections(hidden) } },
+            onRestoreDefaults = { scope.launch { app.preferences.restoreDefaultHomeLayout() } }
+        )
+    }
+
+    if (showQuickActionsDialog) {
+        QuickActionsCustomizerDialog(
+            enabledActions = settings.enabledQuickActions,
+            onDismiss = { showQuickActionsDialog = false },
+            onUpdateActions = { actions -> scope.launch { app.preferences.setEnabledQuickActions(actions) } },
+            onRestoreDefaults = { scope.launch { app.preferences.restoreDefaultQuickActions() } }
         )
     }
 }

@@ -351,6 +351,9 @@ class ArtworkCacheManager(private val context: Context) {
 
         val stepX = (w / 28).coerceAtLeast(1)
         val stepY = (h / 28).coerceAtLeast(1)
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val maxDist = kotlin.math.hypot(cx.toDouble(), cy.toDouble()).toFloat().coerceAtLeast(1f)
         for (y in 0 until h step stepY) {
             for (x in 0 until w step stepX) {
                 val px = bmp.getPixel(x, y)
@@ -360,10 +363,17 @@ class ArtworkCacheManager(private val context: Context) {
                 ColorUtils.RGBToHSL(r, g, b, hsl)
                 val sat = hsl[1]
                 val lum = hsl[2]
-                // Skip near-black & blown-out white pixels when scoring vibrant colors
-                if (lum < 0.06f || lum > 0.96f) continue
-                val bucket = if (sat < 0.14f) 12 else ((hsl[0] / 30f).toInt().coerceIn(0, 11))
-                val weight = if (bucket == 12) 0.4 else (0.7 + sat * 2.2 + (1f - kotlin.math.abs(lum - 0.52f)) * 0.6)
+                // Skip near-black & blown-out white pixels when scoring representative colors
+                if (lum < 0.08f || lum > 0.94f) continue
+                val distNorm = kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble()).toFloat() / maxDist
+                val centerWeight = 1.25 - distNorm * 0.48
+                val bucket = if (sat < 0.16f) 12 else ((hsl[0] / 30f).toInt().coerceIn(0, 11))
+                val lumHarmony = (1f - kotlin.math.abs(lum - 0.50f) * 1.15f).coerceIn(0.25f, 1.0f)
+                val weight = if (bucket == 12) {
+                    0.28 * centerWeight
+                } else {
+                    (0.75 + sat * 2.15 + lumHarmony * 0.75) * centerWeight
+                }
                 sumR[bucket] += r
                 sumG[bucket] += g
                 sumB[bucket] += b

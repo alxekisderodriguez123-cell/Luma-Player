@@ -180,7 +180,8 @@ private val ALLOWED_WEBVIEW_HOSTS = setOf(
 fun YouTubePlayerScreen(
     videoId: String,
     videoItem: YouTubeVideoItem?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onRecordOnlinePlay: ((videoId: String, title: String, channelTitle: String, listenedMs: Long) -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val haptics = rememberLumaHaptics()
@@ -227,10 +228,44 @@ fun YouTubePlayerScreen(
         }
     }
 
+    val onlinePlayStartMs = remember(cleanVideoId) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val onlineAccumulatedMs = remember(cleanVideoId) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val onlineReported = remember(cleanVideoId) { mutableStateOf(false) }
+
+    val flushOnlineListeningEvent: (Boolean) -> Unit = { forceReport ->
+        val started = onlinePlayStartMs.longValue
+        if (started > 0L) {
+            val delta = (android.os.SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+            onlineAccumulatedMs.longValue += delta
+            onlinePlayStartMs.longValue = 0L
+        }
+        val total = onlineAccumulatedMs.longValue
+        if (forceReport && !onlineReported.value && total >= 8_000L && isValidId) {
+            onlineReported.value = true
+            onRecordOnlinePlay?.invoke(
+                cleanVideoId,
+                videoItem?.title?.takeIf { it.isNotBlank() } ?: "Vídeo de YouTube",
+                videoItem?.channelTitle?.takeIf { it.isNotBlank() } ?: "YouTube",
+                total
+            )
+        }
+    }
+
+    LaunchedEffect(playerStatus.isPlaying, playerStatus.hasEnded) {
+        if (playerStatus.isPlaying) {
+            if (onlinePlayStartMs.longValue == 0L) {
+                onlinePlayStartMs.longValue = android.os.SystemClock.elapsedRealtime()
+            }
+        } else {
+            flushOnlineListeningEvent(playerStatus.hasEnded)
+        }
+    }
+
     // Keep screen on while the embedded YouTube screen is visible; pause cleanly when backgrounded
-    DisposableEffect(activity) {
+    DisposableEffect(activity, cleanVideoId) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
+            flushOnlineListeningEvent(true)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.let { act ->

@@ -52,14 +52,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -104,10 +111,12 @@ import androidx.compose.ui.zIndex
 import com.xanderai.lumaplayer.data.model.AlbumGroup
 import com.xanderai.lumaplayer.data.model.ArtistGroup
 import com.xanderai.lumaplayer.data.model.AudioTrack
+import com.xanderai.lumaplayer.data.model.CustomTag
 import com.xanderai.lumaplayer.data.model.DurationFilter
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.Playlist
 import com.xanderai.lumaplayer.data.model.SortOrder
+import com.xanderai.lumaplayer.data.model.TrackPlayStats
 import com.xanderai.lumaplayer.data.model.YouTubeFallbackSearchMode
 import com.xanderai.lumaplayer.data.model.applyCustomOrder
 import com.xanderai.lumaplayer.data.repository.MediaShareHelper
@@ -179,7 +188,19 @@ fun MusicLibraryScreen(
     onSetCustomCover: (AudioTrack, Uri) -> Unit,
     onExcludeFolder: (String) -> Unit,
     youtubeFallbackMode: YouTubeFallbackSearchMode = YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH,
-    onSearchYouTubeFallback: (String) -> Unit = {}
+    onSearchYouTubeFallback: (String) -> Unit = {},
+    tags: List<CustomTag> = emptyList(),
+    trackTagIdsMap: Map<Long, Set<Long>> = emptyMap(),
+    trackStatsMap: Map<Long, TrackPlayStats> = emptyMap(),
+    audioPositionsMap: Map<Long, Long> = emptyMap(),
+    onShuffleByAlbum: ((List<AudioTrack>) -> Unit)? = null,
+    onOpenAssignTags: ((List<AudioTrack>) -> Unit)? = null,
+    onOpenBatchEdit: ((List<AudioTrack>) -> Unit)? = null,
+    onOpenTechInfo: ((AudioTrack) -> Unit)? = null,
+    onBlacklistTrack: ((AudioTrack) -> Unit)? = null,
+    onBlacklistTracks: ((List<AudioTrack>) -> Unit)? = null,
+    onBlacklistArtist: ((String) -> Unit)? = null,
+    onResumeAudiobookTrack: ((AudioTrack) -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -220,6 +241,9 @@ fun MusicLibraryScreen(
     var highlightedTrackId by remember { mutableStateOf<Long?>(null) }
     var zoomFeedbackLabel by remember { mutableStateOf<String?>(null) }
     var selectedAlbumKey by rememberSaveable(initialSelectedAlbumKey) { mutableStateOf(initialSelectedAlbumKey) }
+    var selectedTagId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember { mutableStateOf(setOf<Long>()) }
 
     LaunchedEffect(initialSelectedAlbumKey) {
         if (!initialSelectedAlbumKey.isNullOrBlank()) {
@@ -272,6 +296,9 @@ fun MusicLibraryScreen(
         tracks,
         searchQuery,
         effectiveFavOnly,
+        selectedTagId,
+        trackTagIdsMap,
+        trackStatsMap,
         sortOrder,
         sortAscending,
         durationFilter,
@@ -280,12 +307,14 @@ fun MusicLibraryScreen(
     ) {
         val base = tracks.asSequence()
             .filter { !effectiveFavOnly || favoriteIds.contains(it.id) }
+            .filter { selectedTagId == null || trackTagIdsMap[it.id]?.contains(selectedTagId) == true }
             .filter { it.durationMs in durationFilter.minMs..durationFilter.maxMs }
             .filter {
                 searchQuery.isBlank() ||
                     it.title.contains(searchQuery, ignoreCase = true) ||
                     it.artist.contains(searchQuery, ignoreCase = true) ||
-                    it.album.contains(searchQuery, ignoreCase = true)
+                    it.album.contains(searchQuery, ignoreCase = true) ||
+                    it.genre.contains(searchQuery, ignoreCase = true)
             }
             .toList()
 
@@ -303,12 +332,32 @@ fun MusicLibraryScreen(
                 val sorted = base.sortedBy { it.album.lowercase() }
                 if (sortAscending) sorted else sorted.reversed()
             }
+            SortOrder.GENRE -> {
+                val sorted = base.sortedBy { it.genre.lowercase().ifBlank { "zzz" } }
+                if (sortAscending) sorted else sorted.reversed()
+            }
+            SortOrder.YEAR -> {
+                val sorted = base.sortedBy { it.year }
+                if (sortAscending) sorted else sorted.reversed()
+            }
             SortOrder.DURATION -> {
                 val sorted = base.sortedBy { it.durationMs }
                 if (sortAscending) sorted else sorted.reversed()
             }
             SortOrder.DATE_ADDED -> {
                 val sorted = base.sortedBy { it.dateAddedSec }
+                if (sortAscending) sorted else sorted.reversed()
+            }
+            SortOrder.PLAY_COUNT -> {
+                val sorted = base.sortedBy { trackStatsMap[it.id]?.playCount ?: 0 }
+                if (sortAscending) sorted else sorted.reversed()
+            }
+            SortOrder.LEAST_PLAYED -> {
+                val sorted = base.sortedBy { trackStatsMap[it.id]?.playCount ?: 0 }
+                if (sortAscending) sorted.reversed() else sorted
+            }
+            SortOrder.LAST_PLAYED -> {
+                val sorted = base.sortedBy { trackStatsMap[it.id]?.lastPlayedAt ?: 0L }
                 if (sortAscending) sorted else sorted.reversed()
             }
         }
@@ -344,12 +393,22 @@ fun MusicLibraryScreen(
         }
     )
 
+    val latestSelectionMode by rememberUpdatedState(selectionMode)
     val handleTrackClick: (Int, AudioTrack) -> Unit = remember {
         { idx, track ->
             if (!pinchController.isClickSuppressed() && songsDragState.draggingKey == null) {
-                haptics.tick()
-                highlightedTrackId = track.id
-                onPlayTracks(latestDraggableTracks, idx)
+                if (latestSelectionMode) {
+                    haptics.tick()
+                    selectedTrackIds = if (track.id in selectedTrackIds) {
+                        selectedTrackIds - track.id
+                    } else {
+                        selectedTrackIds + track.id
+                    }
+                } else {
+                    haptics.tick()
+                    highlightedTrackId = track.id
+                    onPlayTracks(latestDraggableTracks, idx)
+                }
             }
         }
     }
@@ -666,6 +725,126 @@ fun MusicLibraryScreen(
                     }
                 )
             }
+
+            if (onShuffleByAlbum != null && tracks.isNotEmpty()) {
+                LibraryControlChip(
+                    icon = Icons.Rounded.Shuffle,
+                    label = "Álbum al azar",
+                    active = false,
+                    accentColor = resolvedAccent,
+                    onClick = {
+                        haptics.impact()
+                        onShuffleByAlbum(tracks)
+                    }
+                )
+            }
+
+            if ((onOpenAssignTags != null || onOpenBatchEdit != null || onBlacklistTracks != null) && tracks.isNotEmpty()) {
+                LibraryControlChip(
+                    icon = if (selectionMode) Icons.Rounded.CheckCircle else Icons.Rounded.Edit,
+                    label = if (selectionMode) "Listo (${selectedTrackIds.size})" else "Seleccionar",
+                    active = selectionMode,
+                    accentColor = resolvedAccent,
+                    onClick = {
+                        haptics.tick()
+                        if (selectionMode) {
+                            selectionMode = false
+                            selectedTrackIds = emptySet()
+                        } else {
+                            selectionMode = true
+                            selectedTab = 0
+                        }
+                    }
+                )
+            }
+
+            tags.forEach { tag ->
+                val isSelected = selectedTagId == tag.id
+                LibraryControlChip(
+                    icon = Icons.Rounded.Label,
+                    label = tag.name,
+                    active = isSelected,
+                    accentColor = Color(tag.colorHex),
+                    onClick = {
+                        haptics.tick()
+                        selectedTagId = if (isSelected) null else tag.id
+                        selectedTab = 0
+                    }
+                )
+            }
+        }
+
+        if (selectionMode) {
+            val pickedTracks = remember(selectedTrackIds, tracks) {
+                tracks.filter { it.id in selectedTrackIds }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.accentPrimary.copy(alpha = 0.16f))
+                    .border(1.dp, palette.accentSecondary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${pickedTracks.size} sel.",
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (onOpenAssignTags != null) {
+                    LibraryControlChip(
+                        icon = Icons.Rounded.Label,
+                        label = "Etiquetar",
+                        active = pickedTracks.isNotEmpty(),
+                        accentColor = resolvedAccent,
+                        onClick = {
+                            if (pickedTracks.isNotEmpty()) onOpenAssignTags(pickedTracks)
+                        }
+                    )
+                }
+                if (onOpenBatchEdit != null) {
+                    LibraryControlChip(
+                        icon = Icons.Rounded.Edit,
+                        label = "Metadatos",
+                        active = pickedTracks.isNotEmpty(),
+                        accentColor = resolvedAccent,
+                        onClick = {
+                            if (pickedTracks.isNotEmpty()) onOpenBatchEdit(pickedTracks)
+                        }
+                    )
+                }
+                if (onBlacklistTracks != null) {
+                    LibraryControlChip(
+                        icon = Icons.Rounded.Block,
+                        label = "Excluir",
+                        active = false,
+                        accentColor = palette.danger,
+                        onClick = {
+                            if (pickedTracks.isNotEmpty()) {
+                                onBlacklistTracks(pickedTracks)
+                                selectionMode = false
+                                selectedTrackIds = emptySet()
+                            }
+                        }
+                    )
+                }
+                LibraryControlChip(
+                    icon = Icons.Rounded.Close,
+                    label = "Cancelar",
+                    active = false,
+                    accentColor = palette.textMuted,
+                    onClick = {
+                        selectionMode = false
+                        selectedTrackIds = emptySet()
+                    }
+                )
+            }
         }
 
         // Segmented Tabs (hidden in dedicated Favorites-only view)
@@ -949,6 +1128,9 @@ fun MusicLibraryScreen(
                                         isActivelyPlaying = track.id == currentPlayingId && isPlayingNow,
                                         isWheelCentered = isWheelCentered,
                                         isDragging = isDragging,
+                                        selectionMode = selectionMode,
+                                        isSelected = track.id in selectedTrackIds,
+                                        hasSavedPosition = (audioPositionsMap[track.id] ?: 0L) > 5_000L,
                                         activeAccent = resolvedAccent,
                                         isTempHighlighted = track.id == highlightedTrackId,
                                         isFavorite = favoriteIds.contains(track.id),
@@ -961,7 +1143,12 @@ fun MusicLibraryScreen(
                                         onEditMetadata = handleEditMetadata,
                                         onChangeCover = handleChangeCover,
                                         onExcludeFolder = handleExcludeFolder,
-                                        onShareTrack = handleShareTrack
+                                        onShareTrack = handleShareTrack,
+                                        onOpenAssignTags = onOpenAssignTags?.let { fn -> { t -> fn(listOf(t)) } },
+                                        onOpenTechInfo = onOpenTechInfo,
+                                        onBlacklistTrack = onBlacklistTrack,
+                                        onBlacklistArtist = onBlacklistArtist,
+                                        onResumeAudiobookTrack = onResumeAudiobookTrack
                                     )
                                 }
                             }
@@ -2732,6 +2919,9 @@ private fun TrackRow(
     isActivelyPlaying: Boolean,
     isWheelCentered: Boolean = false,
     isDragging: Boolean = false,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    hasSavedPosition: Boolean = false,
     activeAccent: Color,
     isTempHighlighted: Boolean,
     isFavorite: Boolean,
@@ -2744,7 +2934,12 @@ private fun TrackRow(
     onEditMetadata: (AudioTrack) -> Unit,
     onChangeCover: (AudioTrack) -> Unit,
     onExcludeFolder: (AudioTrack) -> Unit,
-    onShareTrack: (AudioTrack) -> Unit
+    onShareTrack: (AudioTrack) -> Unit,
+    onOpenAssignTags: ((AudioTrack) -> Unit)? = null,
+    onOpenTechInfo: ((AudioTrack) -> Unit)? = null,
+    onBlacklistTrack: ((AudioTrack) -> Unit)? = null,
+    onBlacklistArtist: ((String) -> Unit)? = null,
+    onResumeAudiobookTrack: ((AudioTrack) -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -2821,10 +3016,26 @@ private fun TrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (highlightColor != Color.Transparent) Modifier.background(highlightColor) else Modifier)
+                .then(
+                    when {
+                        selectionMode && isSelected -> Modifier.background(activeAccent.copy(alpha = 0.2f))
+                        highlightColor != Color.Transparent -> Modifier.background(highlightColor)
+                        else -> Modifier
+                    }
+                )
                 .padding(horizontal = 10.dp, vertical = rowVPad),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Seleccionada" else "No seleccionada",
+                    tint = if (isSelected) activeAccent else palette.textMuted,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(22.dp)
+                )
+            }
             ArtworkThumbnail(
                 artUri = track.albumArtUri,
                 title = track.title,
@@ -2950,6 +3161,55 @@ private fun TrackRow(
                                 onShowInfo(track)
                             }
                         )
+                        if (onOpenTechInfo != null) {
+                            DropdownMenuItem(
+                                text = { Text("Calidad técnica de audio") },
+                                leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenTechInfo(track)
+                                }
+                            )
+                        }
+                        if (onOpenAssignTags != null) {
+                            DropdownMenuItem(
+                                text = { Text("Asignar etiquetas") },
+                                leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenAssignTags(track)
+                                }
+                            )
+                        }
+                        if (hasSavedPosition && onResumeAudiobookTrack != null) {
+                            DropdownMenuItem(
+                                text = { Text("Reanudar audiolibro") },
+                                leadingIcon = { Icon(Icons.Rounded.Bookmark, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onResumeAudiobookTrack(track)
+                                }
+                            )
+                        }
+                        if (onBlacklistTrack != null) {
+                            DropdownMenuItem(
+                                text = { Text("Excluir de aleatorio") },
+                                leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onBlacklistTrack(track)
+                                }
+                            )
+                        }
+                        if (onBlacklistArtist != null && track.artist.isNotBlank()) {
+                            DropdownMenuItem(
+                                text = { Text("Excluir artista de aleatorio") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onBlacklistArtist(track.artist)
+                                }
+                            )
+                        }
                         if (track.filePath.isNotBlank()) {
                             DropdownMenuItem(
                                 text = { Text("Excluir carpeta") },
