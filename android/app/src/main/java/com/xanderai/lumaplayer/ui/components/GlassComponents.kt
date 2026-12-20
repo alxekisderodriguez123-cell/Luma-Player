@@ -4,6 +4,8 @@ import android.graphics.ImageDecoder
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Matrix as AndroidMatrix
 import android.graphics.Paint as AndroidPaint
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
 import android.graphics.Shader as AndroidShader
 import android.graphics.SweepGradient as AndroidSweepGradient
 import android.graphics.drawable.AnimatedImageDrawable
@@ -98,6 +100,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
@@ -140,6 +143,7 @@ import coil.request.ImageRequest
 import coil.size.Scale
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
@@ -549,17 +553,25 @@ fun LumaBackdrop(
         }
     }
 
+    val shouldRecordBackdrop = effects.effectiveBlurLevel > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     Box(modifier = modifier.fillMaxSize()) {
         // Layer 0: Recorded live backdrop (image/GIF/video + animated color orbs) used for real card blur refraction
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    backdropLayer.record {
-                        this@drawWithContent.drawContent()
+                .then(
+                    if (shouldRecordBackdrop) {
+                        Modifier.drawWithContent {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        }
+                    } else {
+                        Modifier
                     }
-                    drawLayer(backdropLayer)
-                }
+                )
                 .background(bgGradientBrush)
         ) {
             if (bgFile != null) {
@@ -856,6 +868,72 @@ private fun AnimatedGifBackground(
     }
 }
 
+/**
+ * Centralized optical Liquid Glass effect helper.
+ * - API 31+ (Android 12+): Hardware-accelerated RenderEffect blur with MIRROR edge mode
+ *   so rounded glass corners never show dark halos or hard rectangular seams.
+ * - API 33+ (Android 13+): Optional subtle AGSL rounded-box lens refraction chained with
+ *   blur in FULL mode for authentic iOS-inspired optical depth.
+ */
+private object LiquidGlassShaderSupport {
+    private const val REFRACTION_AGSL = """
+        uniform shader content;
+        uniform float2 uSize;
+        uniform float uRadius;
+        uniform float uStrength;
+
+        float sdRoundBox(float2 p, float2 b, float r) {
+            float2 q = abs(p) - b + float2(r);
+            return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+        }
+
+        half4 main(float2 fragCoord) {
+            float2 halfSize = max(uSize * 0.5, float2(1.0));
+            float2 p = fragCoord - halfSize;
+            float r = clamp(uRadius, 1.0, min(halfSize.x, halfSize.y));
+            float dist = sdRoundBox(p, halfSize, r);
+            float rimWidth = clamp(r * 0.95, 10.0, 38.0);
+            float edgeFactor = smoothstep(-rimWidth, 0.0, dist);
+            float pLen = length(p);
+            float2 dir = pLen > 0.001 ? (p / pLen) : float2(0.0);
+            float2 offset = dir * (edgeFactor * edgeFactor * uStrength);
+            float2 samplePos = clamp(fragCoord - offset, float2(0.0), uSize);
+            return content.eval(samplePos);
+        }
+    """
+
+    fun buildComposeRenderEffect(
+        blurPx: Float,
+        widthPx: Float,
+        heightPx: Float,
+        radiusPx: Float,
+        enableRefraction: Boolean
+    ): androidx.compose.ui.graphics.RenderEffect? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || blurPx < 0.75f) return null
+        return runCatching {
+            val blurEffect = AndroidRenderEffect.createBlurEffect(
+                blurPx,
+                blurPx,
+                AndroidShader.TileMode.MIRROR
+            )
+            if (enableRefraction &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                widthPx > 4f && heightPx > 4f
+            ) {
+                val shader = RuntimeShader(REFRACTION_AGSL).apply {
+                    setFloatUniform("uSize", widthPx, heightPx)
+                    setFloatUniform("uRadius", radiusPx.coerceAtLeast(1f))
+                    setFloatUniform("uStrength", (radiusPx * 0.14f).coerceIn(2.0f, 8.5f))
+                }
+                val refractEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+                AndroidRenderEffect.createChainEffect(refractEffect, blurEffect).asComposeRenderEffect()
+            } else {
+                blurEffect.asComposeRenderEffect()
+            }
+        }.getOrNull()
+    }
+}
+
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
@@ -863,14 +941,21 @@ fun LiquidGlassCard(
     strong: Boolean = false,
     tier: LumaGlassTier = LumaGlassTier.CARD,
     useContentBackdrop: Boolean = (tier == LumaGlassTier.DOCK || tier == LumaGlassTier.MODAL),
-    enableBackdropBlur: Boolean = (tier == LumaGlassTier.DOCK || tier == LumaGlassTier.MODAL || strong),
+    enableBackdropBlur: Boolean = (tier == LumaGlassTier.DOCK || tier == LumaGlassTier.MODAL || tier == LumaGlassTier.CARD || strong),
     borderColors: List<Color>? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
-    val backdropLayer = if (!enableBackdropBlur) {
+    val density = LocalDensity.current
+    val glassMode = effects.effectiveGlassMode
+
+    val isOff = glassMode == LiquidGlassMode.OFF
+    val isLight = glassMode == LiquidGlassMode.LIGHT
+    val isFull = glassMode == LiquidGlassMode.FULL
+
+    val backdropLayer = if (!enableBackdropBlur || isOff || isLight) {
         null
     } else if (useContentBackdrop) {
         LocalLumaContentLayer.current ?: LocalLumaBackdropLayer.current
@@ -879,35 +964,65 @@ fun LiquidGlassCard(
     }
 
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val blurDp = (tier.baseBlurDp * effects.effectiveBlurLevel).coerceAtLeast(0f)
-    val canRealBlur = enableBackdropBlur && backdropLayer != null && blurDp >= 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val blurDp = remember(tier, effects.effectiveBlurLevel, strong) {
+        val base = if (strong && tier == LumaGlassTier.CARD) tier.baseBlurDp + 6f else tier.baseBlurDp
+        (base * effects.effectiveBlurLevel).coerceAtLeast(0f)
+    }
+    val canRealBlur = enableBackdropBlur &&
+        backdropLayer != null &&
+        !isOff && !isLight &&
+        blurDp >= 1f &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val bgBrush = remember(palette, strong, tier) {
-        val topAlphaBoost = if (strong) 0.10f else tier.frostAlphaBoost
-        val legacyBoost = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.14f else 0f
-        val topGlass = if (strong) {
-            palette.glassSurfaceStrong.copy(
-                alpha = (palette.glassSurfaceStrong.alpha + legacyBoost).coerceAtMost(0.95f)
-            )
+    val bgBrush = remember(palette, strong, tier, glassMode, canRealBlur) {
+        if (isOff) {
+            val solid = if (palette.isDark) {
+                palette.backgroundMid.copy(alpha = (0.78f + palette.cardOpacity * 0.16f).coerceIn(0.76f, 0.96f))
+            } else {
+                Color.White.copy(alpha = (0.86f + palette.cardOpacity * 0.10f).coerceIn(0.84f, 0.97f))
+            }
+            Brush.verticalGradient(colors = listOf(solid, solid))
         } else {
-            palette.glassSurface.copy(
-                alpha = (palette.glassSurface.alpha + topAlphaBoost + legacyBoost).coerceAtMost(0.94f)
-            )
+            // Let more live blurred background bleed through when real hardware blur is active
+            val glassTranslucencyFactor = if (canRealBlur) {
+                if (isFull) 0.56f else 0.70f
+            } else {
+                if (isLight) 0.86f else 0.96f
+            }
+            val topAlphaBoost = if (strong) 0.08f else tier.frostAlphaBoost * 0.85f
+            val baseAlpha = (palette.glassSurface.alpha * glassTranslucencyFactor + topAlphaBoost)
+                .coerceIn(if (palette.isDark) 0.10f else 0.30f, if (palette.isDark) 0.80f else 0.90f)
+            val bottomAlpha = (palette.glassSurface.alpha * (glassTranslucencyFactor * 0.86f))
+                .coerceIn(if (palette.isDark) 0.08f else 0.24f, if (palette.isDark) 0.74f else 0.86f)
+            val topTint = if (strong) {
+                palette.glassSurfaceStrong.copy(alpha = baseAlpha)
+            } else {
+                palette.glassSurface.copy(alpha = baseAlpha)
+            }
+            val bottomTint = palette.glassSurface.copy(alpha = bottomAlpha)
+            Brush.verticalGradient(colors = listOf(topTint, bottomTint))
         }
-        val bottomGlass = palette.glassSurface.copy(
-            alpha = (palette.glassSurface.alpha + legacyBoost * 0.6f).coerceAtMost(0.92f)
-        )
-        Brush.verticalGradient(colors = listOf(topGlass, bottomGlass))
     }
 
-    val specularBrush = remember(palette, effects.effectiveLighting) {
-        if (effects.effectiveLighting) {
+    val specularBrush = remember(palette, effects.effectiveLighting, glassMode) {
+        if (!isOff && effects.effectiveLighting) {
+            val topWhiteAlpha = when {
+                isFull && palette.isDark -> 0.19f
+                isFull && !palette.isDark -> 0.48f
+                palette.isDark -> 0.11f
+                else -> 0.30f
+            }
+            val bottomBounceAlpha = when {
+                isFull && palette.isDark -> 0.07f
+                isFull && !palette.isDark -> 0.16f
+                else -> 0.03f
+            }
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.58f),
-                    Color.White.copy(alpha = if (palette.isDark) 0.05f else 0.16f),
+                    Color.White.copy(alpha = topWhiteAlpha),
+                    Color.White.copy(alpha = topWhiteAlpha * 0.22f),
                     Color.Transparent,
-                    palette.accentSecondary.copy(alpha = if (palette.isDark) 0.10f else 0.12f)
+                    palette.accentSecondary.copy(alpha = bottomBounceAlpha)
                 )
             )
         } else {
@@ -915,20 +1030,49 @@ fun LiquidGlassCard(
         }
     }
 
-    val borderStroke = remember(palette, effects.effectiveLighting, borderColors) {
-        val strokeColors = borderColors?.takeIf { it.size >= 2 } ?: listOf(
-            palette.glassHighlightBorder.copy(alpha = if (effects.effectiveLighting) 0.85f else 0.4f),
-            palette.glassSubtleBorder,
-            palette.accentSecondary.copy(alpha = if (effects.effectiveLighting) 0.36f else 0.18f)
-        )
-        BorderStroke(
-            width = if (borderColors != null) 1.35.dp else 1.dp,
-            brush = Brush.linearGradient(colors = strokeColors)
-        )
+    // Soft directional rim integrated into the glass surface instead of a rigid rectangular box stroke
+    val borderStroke = remember(palette, effects.effectiveLighting, borderColors, glassMode) {
+        if (borderColors != null && borderColors.size >= 2) {
+            BorderStroke(
+                width = 1.35.dp,
+                brush = Brush.linearGradient(colors = borderColors)
+            )
+        } else if (isOff) {
+            BorderStroke(
+                width = 0.75.dp,
+                color = palette.glassSubtleBorder.copy(alpha = 0.55f)
+            )
+        } else {
+            val topRimAlpha = if (effects.effectiveLighting) {
+                if (palette.isDark) 0.44f else 0.76f
+            } else 0.24f
+            val midFadeAlpha = if (palette.isDark) 0.07f else 0.14f
+            val bottomRimAlpha = if (effects.effectiveLighting) {
+                if (palette.isDark) 0.20f else 0.34f
+            } else 0.09f
+            BorderStroke(
+                width = if (isFull) 1.dp else 0.85.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = topRimAlpha),
+                        palette.glassSubtleBorder.copy(alpha = midFadeAlpha),
+                        Color.Transparent,
+                        palette.accentSecondary.copy(alpha = bottomRimAlpha)
+                    )
+                )
+            )
+        }
     }
 
-    val shadowElevation = if (effects.effectiveLighting && tier.shadowDp > 0f) {
-        (tier.shadowDp * (if (palette.isDark) 1f else 0.7f)).dp
+    val innerBevelAlpha = remember(palette.isDark, effects.effectiveLighting, glassMode) {
+        if (isOff || !effects.effectiveLighting) 0f
+        else if (isFull) (if (palette.isDark) 0.12f else 0.28f)
+        else (if (palette.isDark) 0.06f else 0.16f)
+    }
+
+    val shadowElevation = if (!isOff && !isLight && effects.effectiveLighting && tier.shadowDp > 0f) {
+        val scale = if (isFull) 1f else 0.65f
+        (tier.shadowDp * scale * (if (palette.isDark) 0.85f else 0.55f)).dp
     } else 0.dp
 
     val interactionSource = if (onClick != null && effects.effectiveAnimations) {
@@ -948,6 +1092,24 @@ fun LiquidGlassCard(
 
     var rootPosX by remember { mutableFloatStateOf(0f) }
     var rootPosY by remember { mutableFloatStateOf(0f) }
+    var boxWidthPx by remember { mutableFloatStateOf(0f) }
+    var boxHeightPx by remember { mutableFloatStateOf(0f) }
+
+    val blurPx = with(density) { blurDp.dp.toPx() }
+    val radiusPx = with(density) { cornerRadius.toPx() }
+    val glassRenderEffect = remember(canRealBlur, blurPx, boxWidthPx, boxHeightPx, radiusPx, isFull) {
+        if (!canRealBlur) {
+            null
+        } else {
+            LiquidGlassShaderSupport.buildComposeRenderEffect(
+                blurPx = blurPx,
+                widthPx = boxWidthPx,
+                heightPx = boxHeightPx,
+                radiusPx = radiusPx,
+                enableRefraction = isFull
+            )
+        }
+    }
 
     Box(
         modifier = modifier
@@ -966,6 +1128,10 @@ fun LiquidGlassCard(
                         val p = coords.positionInRoot()
                         if (rootPosX != p.x) rootPosX = p.x
                         if (rootPosY != p.y) rootPosY = p.y
+                        val w = coords.size.width.toFloat()
+                        val h = coords.size.height.toFloat()
+                        if (boxWidthPx != w) boxWidthPx = w
+                        if (boxHeightPx != h) boxHeightPx = h
                     }
                 } else Modifier
             )
@@ -980,13 +1146,6 @@ fun LiquidGlassCard(
                 } else Modifier
             )
             .clip(shape)
-            .drawBehind {
-                drawRect(brush = bgBrush)
-                if (specularBrush != null) {
-                    drawRect(brush = specularBrush)
-                }
-            }
-            .border(borderStroke, shape)
             .then(
                 if (onClick != null) {
                     if (interactionSource != null) {
@@ -1001,12 +1160,21 @@ fun LiquidGlassCard(
                 } else Modifier
             )
     ) {
-        // Real hardware-accelerated blurred refraction of the content behind hero/dock/modal panels
+        // Layer 0 (Bottom): Real hardware-blurred & subtly refracted live content behind the glass
         if (canRealBlur && backdropLayer != null) {
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
-                    .blur(blurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    .then(
+                        if (glassRenderEffect != null) {
+                            Modifier.graphicsLayer {
+                                renderEffect = glassRenderEffect
+                                clip = false
+                            }
+                        } else {
+                            Modifier.blur(blurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        }
+                    )
             ) {
                 if (backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
                     translate(left = -rootPosX, top = -rootPosY) {
@@ -1016,6 +1184,41 @@ fun LiquidGlassCard(
             }
         }
 
+        // Layer 1 & 2 (Middle): Translucent frosted tint veil + subtle Fresnel sheen + soft inner top gleam
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    drawRect(brush = bgBrush)
+                    if (specularBrush != null) {
+                        drawRect(brush = specularBrush)
+                    }
+                    if (innerBevelAlpha > 0f) {
+                        val inset = 1.dp.toPx()
+                        val innerR = (cornerRadius.toPx() - inset).coerceAtLeast(2f)
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = innerBevelAlpha),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = innerBevelAlpha * 0.35f)
+                                )
+                            ),
+                            topLeft = Offset(inset, inset),
+                            size = Size(
+                                (size.width - inset * 2f).coerceAtLeast(0f),
+                                (size.height - inset * 2f).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(innerR, innerR),
+                            style = Stroke(width = 0.85.dp.toPx())
+                        )
+                    }
+                }
+                .border(borderStroke, shape)
+        )
+
+        // Layer 3 (Top): Crisp foreground content
         content()
     }
 }

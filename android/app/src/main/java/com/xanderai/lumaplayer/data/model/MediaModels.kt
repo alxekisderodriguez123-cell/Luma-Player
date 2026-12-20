@@ -87,6 +87,33 @@ enum class LibraryViewStyle(val label: String, val subtitle: String) {
     TRADITIONAL("Tradicional", "Listas y cuadrículas clásicas sin efectos 3D")
 }
 
+enum class LiquidGlassMode(
+    val label: String,
+    val subtitle: String,
+    val blurMultiplier: Float
+) {
+    FULL(
+        label = "Completo",
+        subtitle = "Desenfoque real, refracción sutil y reflejos ópticos",
+        blurMultiplier = 1.0f
+    ),
+    BALANCED(
+        label = "Equilibrado",
+        subtitle = "Blur moderado y menor coste de renderizado",
+        blurMultiplier = 0.62f
+    ),
+    LIGHT(
+        label = "Ligero",
+        subtitle = "Transparencia y brillos suaves sin blur en vivo",
+        blurMultiplier = 0f
+    ),
+    OFF(
+        label = "Desactivado",
+        subtitle = "Superficie sencilla sin desenfoque ni efectos costosos",
+        blurMultiplier = 0f
+    )
+}
+
 enum class SortOrder(val label: String) {
     TITLE("Título"),
     ARTIST("Artista"),

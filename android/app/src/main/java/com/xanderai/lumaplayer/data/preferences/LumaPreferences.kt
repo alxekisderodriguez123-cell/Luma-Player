@@ -18,6 +18,7 @@ import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.EqualizerState
 import com.xanderai.lumaplayer.data.model.GestureSensitivity
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.QueueBehavior
 import com.xanderai.lumaplayer.data.model.RepeatMode
@@ -43,6 +44,7 @@ data class AppSettings(
     val backgroundBrightness: Float = 1.0f,  // 0.4f..1.35f
     val cardTransparency: Float = 0.65f,     // 0.15f..1.0f
     val glassBlurLevel: Float = 0.72f,       // 0f..1f -> backdrop crystal blur intensity
+    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
     val animationsEnabled: Boolean = true,
     val motionIntensity: MotionIntensity = MotionIntensity.FULL,
     val reducedMotion: Boolean = false,
@@ -121,6 +123,7 @@ class LumaPreferences(private val context: Context) {
         val BG_BRIGHTNESS = floatPreferencesKey("bg_brightness")
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val GLASS_BLUR_LEVEL = floatPreferencesKey("glass_blur_level")
+        val LIQUID_GLASS_MODE = stringPreferencesKey("liquid_glass_mode")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val MOTION_INTENSITY = stringPreferencesKey("motion_intensity")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
@@ -217,6 +220,9 @@ class LumaPreferences(private val context: Context) {
             backgroundBrightness = prefs[Keys.BG_BRIGHTNESS] ?: 1.0f,
             cardTransparency = prefs[Keys.CARD_TRANSPARENCY] ?: 0.65f,
             glassBlurLevel = prefs[Keys.GLASS_BLUR_LEVEL] ?: 0.72f,
+            liquidGlassMode = runCatching {
+                LiquidGlassMode.valueOf(prefs[Keys.LIQUID_GLASS_MODE] ?: LiquidGlassMode.FULL.name)
+            }.getOrDefault(LiquidGlassMode.FULL),
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             motionIntensity = runCatching {
                 MotionIntensity.valueOf(prefs[Keys.MOTION_INTENSITY] ?: MotionIntensity.FULL.name)
@@ -377,6 +383,10 @@ class LumaPreferences(private val context: Context) {
 
     suspend fun setGlassBlurLevel(value: Float) {
         context.dataStore.edit { it[Keys.GLASS_BLUR_LEVEL] = value.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setLiquidGlassMode(mode: LiquidGlassMode) {
+        context.dataStore.edit { it[Keys.LIQUID_GLASS_MODE] = mode.name }
     }
 
     suspend fun setAnimationsEnabled(enabled: Boolean) {
@@ -547,6 +557,7 @@ class LumaPreferences(private val context: Context) {
             it[Keys.BG_BRIGHTNESS] = 1.0f
             it[Keys.CARD_TRANSPARENCY] = 0.65f
             it[Keys.GLASS_BLUR_LEVEL] = 0.72f
+            it[Keys.LIQUID_GLASS_MODE] = LiquidGlassMode.FULL.name
             it[Keys.ANIMATIONS_ENABLED] = true
             it[Keys.MOTION_INTENSITY] = MotionIntensity.FULL.name
             it[Keys.REDUCED_MOTION] = false
@@ -700,6 +711,7 @@ class LumaPreferences(private val context: Context) {
             put("backgroundBrightness", s.backgroundBrightness.toDouble())
             put("cardTransparency", s.cardTransparency.toDouble())
             put("glassBlurLevel", s.glassBlurLevel.toDouble())
+            put("liquidGlassMode", s.liquidGlassMode.name)
             put("animationsEnabled", s.animationsEnabled)
             put("motionIntensity", s.motionIntensity.name)
             put("reducedMotion", s.reducedMotion)
@@ -777,6 +789,9 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("backgroundBrightness")) prefs[Keys.BG_BRIGHTNESS] = settingsObj.optDouble("backgroundBrightness", 1.0).toFloat().coerceIn(0.4f, 1.35f)
                 if (settingsObj.has("cardTransparency")) prefs[Keys.CARD_TRANSPARENCY] = settingsObj.optDouble("cardTransparency", 0.65).toFloat().coerceIn(0.15f, 1f)
                 if (settingsObj.has("glassBlurLevel")) prefs[Keys.GLASS_BLUR_LEVEL] = settingsObj.optDouble("glassBlurLevel", 0.72).toFloat().coerceIn(0f, 1f)
+                runCatching { LiquidGlassMode.valueOf(settingsObj.optString("liquidGlassMode")) }.getOrNull()?.let {
+                    prefs[Keys.LIQUID_GLASS_MODE] = it.name
+                }
                 if (settingsObj.has("animationsEnabled")) prefs[Keys.ANIMATIONS_ENABLED] = settingsObj.optBoolean("animationsEnabled", true)
                 runCatching { MotionIntensity.valueOf(settingsObj.optString("motionIntensity")) }.getOrNull()?.let {
                     prefs[Keys.MOTION_INTENSITY] = it.name

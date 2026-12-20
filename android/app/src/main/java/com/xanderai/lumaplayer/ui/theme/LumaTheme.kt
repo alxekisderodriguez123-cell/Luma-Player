@@ -19,6 +19,7 @@ import com.xanderai.lumaplayer.data.model.AccentPreset
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.GestureSensitivity
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
@@ -62,6 +63,7 @@ data class LumaEffectsConfig(
     val lightingEffectsEnabled: Boolean = true,
     val visualizerEnabled: Boolean = true,
     val glassBlurLevel: Float = 0.72f,
+    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
     val gestureSensitivity: GestureSensitivity = GestureSensitivity.MEDIUM,
     val coverFlowEnabled: Boolean = true,
     val libraryViewStyle: LibraryViewStyle = LibraryViewStyle.COVER_FLOW,
@@ -86,11 +88,18 @@ data class LumaEffectsConfig(
     val effectiveAnimations: Boolean
         get() = animationsEnabled && !reducedMotion && !batterySaverMode
 
+    val effectiveGlassMode: LiquidGlassMode
+        get() = if (batterySaverMode) LiquidGlassMode.OFF else liquidGlassMode
+
     val effectiveBlurLevel: Float
-        get() = if (batterySaverMode) 0f else glassBlurLevel
+        get() = when (effectiveGlassMode) {
+            LiquidGlassMode.FULL -> glassBlurLevel
+            LiquidGlassMode.BALANCED -> glassBlurLevel * LiquidGlassMode.BALANCED.blurMultiplier
+            LiquidGlassMode.LIGHT, LiquidGlassMode.OFF -> 0f
+        }
 
     val effectiveLighting: Boolean
-        get() = lightingEffectsEnabled && !batterySaverMode
+        get() = lightingEffectsEnabled && !batterySaverMode && effectiveGlassMode != LiquidGlassMode.OFF
 
     val effectiveDynamicBg: Boolean
         get() = dynamicBackgroundEnabled && !batterySaverMode
@@ -309,6 +318,7 @@ fun LumaPlayerTheme(
         lightingEffectsEnabled = settings.lightingEffectsEnabled,
         visualizerEnabled = settings.visualizerEnabled,
         glassBlurLevel = settings.glassBlurLevel,
+        liquidGlassMode = settings.liquidGlassMode,
         gestureSensitivity = settings.gestureSensitivity,
         coverFlowEnabled = settings.coverFlowEnabled,
         libraryViewStyle = settings.libraryViewStyle,

@@ -17,10 +17,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -117,6 +116,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -138,6 +138,7 @@ import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DuplicateGroup
 import com.xanderai.lumaplayer.data.model.GestureSensitivity
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.QueueBehavior
@@ -195,6 +196,7 @@ fun SettingsScreen(
     onSetBackgroundBrightness: (Float) -> Unit,
     onSetCardTransparency: (Float) -> Unit,
     onSetGlassBlurLevel: (Float) -> Unit,
+    onSetLiquidGlassMode: (LiquidGlassMode) -> Unit = {},
     onSetAnimationsEnabled: (Boolean) -> Unit,
     onSetMotionIntensity: (MotionIntensity) -> Unit,
     onSetReducedMotion: (Boolean) -> Unit,
@@ -682,6 +684,63 @@ fun SettingsScreen(
                     valueRange = 0.45f..1.3f,
                     onValueChange = onSetBackgroundBrightness
                 )
+                // Liquid Glass rendering quality mode (integrated directly into Appearance)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Calidad Liquid Glass",
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = settings.liquidGlassMode.subtitle,
+                        color = palette.textSecondary,
+                        fontSize = 12.sp
+                    )
+                    val modeRows = remember { LiquidGlassMode.entries.chunked(2) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        modeRows.forEach { rowModes ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowModes.forEach { mode ->
+                                    val selected = settings.liquidGlassMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (selected) palette.accentPrimary.copy(alpha = 0.24f)
+                                                else palette.glassSurface
+                                            )
+                                            .border(
+                                                width = if (selected) 1.4.dp else 0.9.dp,
+                                                color = if (selected) palette.accentSecondary else palette.glassSubtleBorder,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable {
+                                                haptics.tick()
+                                                onSetLiquidGlassMode(mode)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = mode.label,
+                                            color = if (selected) palette.textPrimary else palette.textSecondary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 SettingsSliderRow(
                     label = "Opacidad de tarjetas cristal",
                     valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
@@ -692,7 +751,11 @@ fun SettingsScreen(
 
                 SettingsSliderRow(
                     label = "Desenfoque del cristal (Liquid Glass)",
-                    valueLabel = "${(settings.glassBlurLevel * 100).toInt()}%",
+                    valueLabel = if (settings.liquidGlassMode == LiquidGlassMode.FULL || settings.liquidGlassMode == LiquidGlassMode.BALANCED) {
+                        "${(settings.glassBlurLevel * 100).toInt()}%"
+                    } else {
+                        "Inactivo"
+                    },
                     value = settings.glassBlurLevel,
                     valueRange = 0f..1f,
                     onValueChange = onSetGlassBlurLevel
@@ -2704,11 +2767,14 @@ private fun DuplicatesManagerDialog(
     val blockedCount = deletionPlan.blockedGroupSignatures.size
     val mismatchCount = deletionPlan.mismatchedIds.size
 
+    val configuration = LocalConfiguration.current
+    val isCompactLayout = configuration.screenWidthDp < 410 || configuration.fontScale > 1.15f
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = true
         )
     ) {
         Box(
@@ -2717,19 +2783,18 @@ private fun DuplicatesManagerDialog(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            palette.backgroundTop.copy(alpha = 0.98f),
-                            palette.backgroundBottom.copy(alpha = 0.99f)
+                            palette.backgroundTop.copy(alpha = 0.99f),
+                            palette.backgroundBottom.copy(alpha = 1f)
                         )
                     )
                 )
-                .statusBarsPadding()
-                .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                // Fixed Top Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onDismiss) {
@@ -2744,29 +2809,41 @@ private fun DuplicatesManagerDialog(
                             text = "Canciones duplicadas",
                             color = palette.textPrimary,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (duplicates.isEmpty()) {
                                 "Sin grupos detectados"
                             } else {
-                                "${duplicates.size} grupo(s) · se conservará al menos 1 copia por grupo"
+                                "${duplicates.size} grupo(s) · mínimo 1 copia protegida por grupo"
                             },
                             color = palette.textSecondary,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (selectedIds.isNotEmpty()) {
                         TextButton(onClick = { selectedIds = emptySet() }) {
-                            Text("Limpiar", color = palette.textSecondary, fontSize = 12.sp)
+                            Text("Limpiar", color = palette.accentSecondary, fontSize = 12.sp)
                         }
                     }
                 }
 
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(palette.glassSubtleBorder.copy(alpha = 0.55f))
+                )
+
                 if (duplicates.isEmpty()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxWidth()
                             .padding(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2777,12 +2854,13 @@ private fun DuplicatesManagerDialog(
                         )
                     }
                 } else {
+                    // Independently scrolling list of duplicate groups
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(
                             items = duplicates,
@@ -2798,8 +2876,9 @@ private fun DuplicatesManagerDialog(
 
                             LiquidGlassCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                cornerRadius = 20.dp,
+                                cornerRadius = 18.dp,
                                 tier = LumaGlassTier.CARD,
+                                enableBackdropBlur = false,
                                 borderColors = if (isGroupBlocked || allInGroupSelected) {
                                     listOf(
                                         Color(0xFFFF6B6B).copy(alpha = 0.90f),
@@ -2812,23 +2891,23 @@ private fun DuplicatesManagerDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = first.title.ifBlank { "Sin título" },
                                             color = palette.textPrimary,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${first.artist.ifBlank { "Artista desconocido" }} · ${group.tracks.size} copias · ${formatDuration(first.durationMs)}",
                                             color = palette.textSecondary,
                                             fontSize = 12.sp,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -2886,7 +2965,7 @@ private fun DuplicatesManagerDialog(
                                                         selectedIds + track.id
                                                     }
                                                 }
-                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                                .padding(start = 2.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                                             verticalAlignment = Alignment.Top
                                         ) {
                                             Checkbox(
@@ -2899,6 +2978,7 @@ private fun DuplicatesManagerDialog(
                                                         selectedIds - track.id
                                                     }
                                                 },
+                                                modifier = Modifier.size(40.dp),
                                                 colors = CheckboxDefaults.colors(
                                                     checkedColor = Color(0xFFFF6B6B),
                                                     checkmarkColor = Color.White,
@@ -2908,36 +2988,48 @@ private fun DuplicatesManagerDialog(
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .padding(top = 6.dp, end = 6.dp),
+                                                    .padding(top = 4.dp),
                                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
+                                                Text(
+                                                    text = buildString {
+                                                        append(track.title.ifBlank { "Sin título" })
+                                                        if (track.album.isNotBlank()) {
+                                                            append(" · ")
+                                                            append(track.album)
+                                                        }
+                                                    },
+                                                    color = palette.textPrimary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                                 Row(
-                                                    modifier = Modifier.fillMaxWidth(),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Text(
-                                                        text = buildString {
-                                                            append(track.title.ifBlank { "Sin título" })
-                                                            if (track.album.isNotBlank()) {
-                                                                append(" · ")
-                                                                append(track.album)
-                                                            }
-                                                        },
-                                                        color = palette.textPrimary,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
                                                         text = statusText,
                                                         color = statusColor,
-                                                        fontSize = 10.sp,
+                                                        fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold
                                                     )
+                                                    if (isHighestBitrate || isNewest) {
+                                                        val hint = buildString {
+                                                            if (isHighestBitrate) append("Mayor calidad")
+                                                            if (isHighestBitrate && isNewest) append(" · ")
+                                                            if (isNewest) append("Más reciente")
+                                                        }
+                                                        Text(
+                                                            text = hint,
+                                                            color = palette.accentSecondary,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                                 val metaLine = buildString {
                                                     append(formatDuration(track.durationMs))
@@ -2955,7 +3047,7 @@ private fun DuplicatesManagerDialog(
                                                 Text(
                                                     text = metaLine,
                                                     color = palette.textSecondary,
-                                                    fontSize = 11.sp
+                                                    fontSize = 11.5.sp
                                                 )
                                                 if (track.dateModifiedSec > 0L) {
                                                     Text(
@@ -2968,22 +3060,9 @@ private fun DuplicatesManagerDialog(
                                                     text = track.filePath.ifBlank { track.contentUri.toString() },
                                                     color = palette.textMuted,
                                                     fontSize = 11.sp,
-                                                    maxLines = 2,
+                                                    maxLines = 3,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
-                                                if (isHighestBitrate || isNewest) {
-                                                    val hint = buildString {
-                                                        if (isHighestBitrate) append("Mayor calidad")
-                                                        if (isHighestBitrate && isNewest) append(" · ")
-                                                        if (isNewest) append("Más reciente")
-                                                    }
-                                                    Text(
-                                                        text = hint,
-                                                        color = palette.accentSecondary,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                }
                                             }
                                         }
                                     }
@@ -2992,67 +3071,144 @@ private fun DuplicatesManagerDialog(
                         }
                     }
 
-                    // Bottom Action Bar
-                    Box(
+                    // Fixed, Always-Visible Bottom Action Bar (responsive for narrow/large-font screens)
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(palette.backgroundBottom.copy(alpha = 0.94f))
-                            .border(
-                                width = 0.75.dp,
-                                color = palette.glassSubtleBorder
-                            )
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .background(palette.backgroundBottom.copy(alpha = 0.98f))
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when {
-                                        selectedTracks.isEmpty() -> "Ningún archivo seleccionado"
-                                        blockedCount > 0 -> "Selección bloqueada por seguridad"
-                                        mismatchCount > 0 -> "Biblioteca cambió · revisa selección"
-                                        else -> "${deletionPlan.tracksToDelete.size} se eliminarán · ${deletionPlan.tracksToKeep.size} se conservarán"
-                                    },
-                                    color = if (blockedCount > 0 || mismatchCount > 0) Color(0xFFFFB27D) else palette.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = when {
-                                        selectedTracks.isEmpty() -> "Marca solo las copias que quieras borrar"
-                                        blockedCount > 0 -> "Deja al menos 1 copia sin marcar en $blockedCount grupo(s)"
-                                        mismatchCount > 0 -> "$mismatchCount archivo(s) no coinciden con la biblioteca actual"
-                                        else -> "Liberará aprox. ${formatBackupBytes(totalSelectedBytes)}"
-                                    },
-                                    color = palette.textSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Button(
-                                onClick = {
-                                    haptics.impact()
-                                    if (deletionPlan.canExecute) {
-                                        showConfirmAlert = true
-                                    }
-                                },
-                                enabled = deletionPlan.canExecute,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFD94A4A),
-                                    contentColor = Color.White,
-                                    disabledContainerColor = palette.glassSurface,
-                                    disabledContentColor = palette.textMuted
-                                )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(palette.glassSubtleBorder.copy(alpha = 0.7f))
+                        )
+                        val summaryTitle = when {
+                            selectedTracks.isEmpty() -> "Ningún archivo seleccionado"
+                            blockedCount > 0 -> "Selección bloqueada por seguridad"
+                            mismatchCount > 0 -> "Biblioteca cambió · revisa selección"
+                            else -> "${deletionPlan.tracksToDelete.size} se eliminarán · ${deletionPlan.tracksToKeep.size} se conservarán"
+                        }
+                        val summarySubtitle = when {
+                            selectedTracks.isEmpty() -> "Marca solo las copias que quieras borrar"
+                            blockedCount > 0 -> "Deja al menos 1 copia sin marcar en $blockedCount grupo(s)"
+                            mismatchCount > 0 -> "$mismatchCount archivo(s) no coinciden con la biblioteca actual"
+                            else -> "Liberará aprox. ${formatBackupBytes(totalSelectedBytes)}"
+                        }
+                        val deleteLabel = if (!deletionPlan.canExecute) {
+                            "Eliminar"
+                        } else {
+                            "Eliminar (${deletionPlan.tracksToDelete.size})"
+                        }
+                        val summaryColor = if (blockedCount > 0 || mismatchCount > 0) {
+                            Color(0xFFFFB27D)
+                        } else {
+                            palette.textPrimary
+                        }
+
+                        if (isCompactLayout) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (!deletionPlan.canExecute) "Eliminar" else "Eliminar (${deletionPlan.tracksToDelete.size})",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = summaryTitle,
+                                        color = summaryColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = summarySubtitle,
+                                        color = palette.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.impact()
+                                        if (deletionPlan.canExecute) {
+                                            showConfirmAlert = true
+                                        }
+                                    },
+                                    enabled = deletionPlan.canExecute,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFD94A4A),
+                                        contentColor = Color.White,
+                                        disabledContainerColor = palette.glassSurface,
+                                        disabledContentColor = palette.textMuted
+                                    )
+                                ) {
+                                    Text(
+                                        text = deleteLabel,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = summaryTitle,
+                                        color = summaryColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = summarySubtitle,
+                                        color = palette.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.impact()
+                                        if (deletionPlan.canExecute) {
+                                            showConfirmAlert = true
+                                        }
+                                    },
+                                    enabled = deletionPlan.canExecute,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFD94A4A),
+                                        contentColor = Color.White,
+                                        disabledContainerColor = palette.glassSurface,
+                                        disabledContentColor = palette.textMuted
+                                    )
+                                ) {
+                                    Text(
+                                        text = deleteLabel,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

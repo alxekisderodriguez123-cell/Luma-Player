@@ -1108,6 +1108,7 @@ fun LumaNavHost(
                             onSetBackgroundBrightness = { v -> scope.launch { app.preferences.setBackgroundBrightness(v) } },
                             onSetCardTransparency = { v -> scope.launch { app.preferences.setCardTransparency(v) } },
                             onSetGlassBlurLevel = { v -> scope.launch { app.preferences.setGlassBlurLevel(v) } },
+                            onSetLiquidGlassMode = { mode -> scope.launch { app.preferences.setLiquidGlassMode(mode) } },
                             onSetAnimationsEnabled = { v -> scope.launch { app.preferences.setAnimationsEnabled(v) } },
                             onSetMotionIntensity = { i -> scope.launch { app.preferences.setMotionIntensity(i) } },
                             onSetReducedMotion = { v -> scope.launch { app.preferences.setReducedMotion(v) } },

@@ -1,8 +1,6 @@
 package com.xanderai.lumaplayer.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +41,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +53,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,24 +86,38 @@ fun YouTubeScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val uiState by repository.uiState.collectAsState()
     val apiConfigured = remember(repository) { repository.isApiConfigured() }
+
+    // Input state is strictly owned by the UI so async network updates can never erase text,
+    // reset IME composition, jump the cursor, or drop keyboard focus.
+    var searchInput by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        val initial = repository.uiState.value.query
+        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+    }
+    var lastConsumedInitialQuery by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(initialQuery) {
         val cleanInitial = initialQuery?.trim().orEmpty()
-        if (cleanInitial.isNotEmpty()) {
-            repository.submitSearch(cleanInitial)
+        if (cleanInitial.isNotEmpty() && cleanInitial != lastConsumedInitialQuery) {
+            lastConsumedInitialQuery = cleanInitial
+            searchInput = TextFieldValue(text = cleanInitial, selection = TextRange(cleanInitial.length))
+            repository.submitSearch(cleanInitial, updateInputText = true)
         }
     }
 
-    val submitAction: () -> Unit = {
-        focusManager.clearFocus()
-        keyboardController?.hide()
-        repository.submitSearch()
+    val submitAction: () -> Unit = remember(repository, focusManager, keyboardController) {
+        {
+            val clean = searchInput.text.trim()
+            if (clean.isNotEmpty()) {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                repository.submitSearch(clean, updateInputText = true)
+            }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Header bar
+        // Stable Header bar (does not subscribe directly to network result updates)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,27 +154,32 @@ fun YouTubeScreen(
                     maxLines = 1
                 )
             }
-            IconButton(
-                onClick = {
+            YouTubeRefreshButton(
+                repository = repository,
+                hasQuery = searchInput.text.isNotBlank(),
+                onRefresh = {
                     haptics.tick()
                     repository.refreshCurrentSearch()
-                },
-                enabled = uiState.query.isNotBlank() && !uiState.isLoading
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Actualizar resultados",
-                    tint = if (uiState.query.isNotBlank()) palette.textPrimary else palette.textMuted
-                )
-            }
+                }
+            )
         }
 
-        // Unified Search Box
+        // Fixed-position Search Box decoupled from async results & with stable trailing width
         OutlinedTextField(
-            value = uiState.query,
-            onValueChange = { repository.updateQueryText(it, autoSearchDebounced = true) },
+            value = searchInput,
+            onValueChange = { nextValue ->
+                val textChanged = nextValue.text != searchInput.text
+                searchInput = nextValue
+                if (textChanged) {
+                    repository.updateQueryText(nextValue.text, autoSearchDebounced = true)
+                }
+            },
             placeholder = {
-                Text("Buscar canciones, artistas, remixes o vídeos...")
+                Text(
+                    text = "Buscar canciones, artistas o vídeos...",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             },
             leadingIcon = {
                 Icon(
@@ -167,34 +189,48 @@ fun YouTubeScreen(
                 )
             },
             trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (uiState.query.isNotEmpty()) {
-                        IconButton(onClick = { repository.updateQueryText("", autoSearchDebounced = false) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Limpiar consulta",
-                                tint = palette.textSecondary
-                            )
-                        }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
+                    val hasText = searchInput.text.isNotEmpty()
+                    IconButton(
+                        enabled = hasText,
+                        onClick = {
+                            searchInput = TextFieldValue("")
+                            repository.updateQueryText("", autoSearchDebounced = false)
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Limpiar consulta",
+                            tint = if (hasText) palette.textSecondary else Color.Transparent
+                        )
                     }
-                    if (uiState.query.isNotBlank()) {
-                        IconButton(onClick = submitAction) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Buscar ahora",
-                                tint = palette.accentSecondary
-                            )
-                        }
+                    val canSubmit = searchInput.text.isNotBlank()
+                    IconButton(
+                        enabled = canSubmit,
+                        onClick = submitAction,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Buscar ahora",
+                            tint = if (canSubmit) palette.accentSecondary else palette.textMuted.copy(alpha = 0.35f)
+                        )
                     }
                 }
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submitAction() }),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = palette.accentPrimary,
                 unfocusedBorderColor = palette.glassSubtleBorder,
+                focusedContainerColor = palette.glassSurface,
+                unfocusedContainerColor = palette.glassSurface,
                 focusedTextColor = palette.textPrimary,
                 unfocusedTextColor = palette.textPrimary
             ),
@@ -204,7 +240,64 @@ fun YouTubeScreen(
                 .padding(bottom = 10.dp)
         )
 
-        // Recent Queries (in-memory only, separate from local Room DB)
+        // Independent Results Container — collects uiState in its own scope so typing never
+        // triggers full header/field recomposition and results never move the search field.
+        YouTubeResultsSection(
+            repository = repository,
+            apiConfigured = apiConfigured,
+            onSelectRecent = { recent ->
+                haptics.tick()
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                searchInput = TextFieldValue(text = recent, selection = TextRange(recent.length))
+                repository.submitSearch(recent, updateInputText = true)
+            },
+            onOpenVideo = { item ->
+                haptics.impact()
+                repository.selectVideo(item)
+                onOpenVideo(item.videoId)
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun YouTubeRefreshButton(
+    repository: YouTubeRepository,
+    hasQuery: Boolean,
+    onRefresh: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val uiState by repository.uiState.collectAsState()
+    IconButton(
+        onClick = onRefresh,
+        enabled = hasQuery && !uiState.isLoading
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Refresh,
+            contentDescription = "Actualizar resultados",
+            tint = if (hasQuery && !uiState.isLoading) palette.textPrimary else palette.textMuted
+        )
+    }
+}
+
+@Composable
+private fun YouTubeResultsSection(
+    repository: YouTubeRepository,
+    apiConfigured: Boolean,
+    onSelectRecent: (String) -> Unit,
+    onOpenVideo: (YouTubeVideoItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLumaPalette.current
+    val haptics = rememberLumaHaptics()
+    val uiState by repository.uiState.collectAsState()
+
+    Column(modifier = modifier) {
+        // Recent Queries inside the results pane so the search bar Y position never shifts
         if (uiState.recentQueries.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 18.dp),
@@ -219,12 +312,7 @@ fun YouTubeScreen(
                         cornerRadius = 14.dp,
                         tier = LumaGlassTier.ROW,
                         enableBackdropBlur = false,
-                        onClick = {
-                            haptics.tick()
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                            repository.submitSearch(recent)
-                        }
+                        onClick = { onSelectRecent(recent) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -311,7 +399,7 @@ fun YouTubeScreen(
                 uiState.hasSearched && uiState.items.isEmpty() && !uiState.isLoading -> {
                     YouTubeStatusCard(
                         iconColor = palette.textMuted,
-                        title = "Sin resultados para «${uiState.query.trim()}»",
+                        title = "Sin resultados para «${uiState.activeQuery.ifBlank { uiState.query.trim() }}»",
                         message = "Prueba con otro título, artista o palabras clave.",
                         actionLabel = "Reintentar",
                         onAction = { repository.refreshCurrentSearch() }
@@ -360,11 +448,7 @@ fun YouTubeScreen(
                         ) { item ->
                             YouTubeResultCard(
                                 item = item,
-                                onClick = {
-                                    haptics.impact()
-                                    repository.selectVideo(item)
-                                    onOpenVideo(item.videoId)
-                                }
+                                onClick = { onOpenVideo(item) }
                             )
                         }
 
@@ -461,12 +545,7 @@ private fun YouTubeResultCard(
         tier = LumaGlassTier.CARD,
         enableBackdropBlur = false,
         onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                BorderStroke(1.dp, palette.glassSubtleBorder.copy(alpha = 0.7f)),
-                RoundedCornerShape(20.dp)
-            )
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(

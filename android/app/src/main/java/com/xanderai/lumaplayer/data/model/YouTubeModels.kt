@@ -47,6 +47,7 @@ data class YouTubeVideoItem(
 @Immutable
 data class YouTubeSearchUiState(
     val query: String = "",
+    val activeQuery: String = "",
     val items: List<YouTubeVideoItem> = emptyList(),
     val nextPageToken: String? = null,
     val isLoading: Boolean = false,

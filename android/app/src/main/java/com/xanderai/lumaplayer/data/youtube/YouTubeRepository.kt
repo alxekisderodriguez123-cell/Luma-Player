@@ -35,6 +35,8 @@ class YouTubeRepository(
     private var activeSearchJob: Job? = null
     private var debounceJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var latestSearchRequestId: Long = 0L
+    private var lastExecutedQuery: String = ""
 
     private val memoryCache = object : LinkedHashMap<String, CachedSearchEntry>(36, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearchEntry>?): Boolean {
@@ -45,15 +47,21 @@ class YouTubeRepository(
     fun isApiConfigured(): Boolean = apiService.isApiKeyConfigured()
 
     fun updateQueryText(newQuery: String, autoSearchDebounced: Boolean = true) {
-        _uiState.update { it.copy(query = newQuery) }
         debounceJob?.cancel()
-
         val clean = newQuery.trim()
+        _uiState.update { it.copy(query = newQuery) }
+
         if (clean.isEmpty()) {
+            latestSearchRequestId++
             activeSearchJob?.cancel()
+            activeSearchJob = null
             loadMoreJob?.cancel()
+            loadMoreJob = null
+            lastExecutedQuery = ""
             _uiState.update {
                 it.copy(
+                    query = "",
+                    activeQuery = "",
                     items = emptyList(),
                     nextPageToken = null,
                     isLoading = false,
@@ -68,6 +76,9 @@ class YouTubeRepository(
         }
 
         if (!autoSearchDebounced || clean.length < 2) return
+        if (clean.equals(lastExecutedQuery, ignoreCase = true) && _uiState.value.hasSearched && _uiState.value.errorType == null) {
+            return
+        }
 
         debounceJob = scope.launch {
             delay(SEARCH_DEBOUNCE_MS)
@@ -75,33 +86,38 @@ class YouTubeRepository(
         }
     }
 
-    fun submitSearch(query: String = _uiState.value.query) {
+    fun submitSearch(query: String = _uiState.value.query, updateInputText: Boolean = false) {
         debounceJob?.cancel()
         val clean = query.trim()
-        _uiState.update { it.copy(query = clean) }
+        if (updateInputText) {
+            _uiState.update { it.copy(query = clean) }
+        }
         if (clean.isEmpty()) return
         executeSearch(query = clean, bypassCache = false)
     }
 
     fun refreshCurrentSearch() {
         debounceJob?.cancel()
-        val clean = _uiState.value.query.trim()
+        val clean = _uiState.value.query.trim().ifBlank { lastExecutedQuery }
         if (clean.isEmpty()) return
         executeSearch(query = clean, bypassCache = true)
     }
 
     fun loadNextPage() {
         val current = _uiState.value
-        val clean = current.query.trim()
+        val clean = current.activeQuery.trim().ifBlank { current.query.trim() }
         val token = current.nextPageToken
         if (clean.isEmpty() || token.isNullOrBlank() || current.isLoading || current.isLoadingMore) return
 
+        val requestId = latestSearchRequestId
         loadMoreJob?.cancel()
         loadMoreJob = scope.launch {
             val cacheKey = buildCacheKey(clean, token)
             val cached = getValidCachedPage(cacheKey)
             if (cached != null) {
-                appendPageResults(cached, fromCache = true)
+                if (requestId == latestSearchRequestId) {
+                    appendPageResults(cached, fromCache = true)
+                }
                 return@launch
             }
 
@@ -109,24 +125,30 @@ class YouTubeRepository(
             try {
                 val page = apiService.searchVideos(query = clean, pageToken = token)
                 putCachedPage(cacheKey, page)
-                appendPageResults(page, fromCache = false)
+                if (requestId == latestSearchRequestId) {
+                    appendPageResults(page, fromCache = false)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: YouTubeApiException) {
-                _uiState.update {
-                    it.copy(
-                        isLoadingMore = false,
-                        errorType = e.type,
-                        errorMessage = e.message
-                    )
+                if (requestId == latestSearchRequestId) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMore = false,
+                            errorType = e.type,
+                            errorMessage = e.message
+                        )
+                    }
                 }
             } catch (_: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        isLoadingMore = false,
-                        errorType = YouTubeErrorType.UNKNOWN,
-                        errorMessage = "No se pudieron cargar más resultados."
-                    )
+                if (requestId == latestSearchRequestId) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMore = false,
+                            errorType = YouTubeErrorType.UNKNOWN,
+                            errorMessage = "No se pudieron cargar más resultados."
+                        )
+                    }
                 }
             }
         }
@@ -144,6 +166,10 @@ class YouTubeRepository(
     private fun executeSearch(query: String, bypassCache: Boolean) {
         activeSearchJob?.cancel()
         loadMoreJob?.cancel()
+        loadMoreJob = null
+
+        val requestId = ++latestSearchRequestId
+        lastExecutedQuery = query
 
         val cacheKey = buildCacheKey(query, null)
         if (!bypassCache) {
@@ -152,7 +178,7 @@ class YouTubeRepository(
                 recordRecentQuery(query)
                 _uiState.update {
                     it.copy(
-                        query = query,
+                        activeQuery = query,
                         items = cached.items,
                         nextPageToken = cached.nextPageToken,
                         isLoading = false,
@@ -170,7 +196,7 @@ class YouTubeRepository(
         activeSearchJob = scope.launch {
             _uiState.update {
                 it.copy(
-                    query = query,
+                    activeQuery = query,
                     isLoading = true,
                     isLoadingMore = false,
                     hasSearched = true,
@@ -182,10 +208,11 @@ class YouTubeRepository(
             try {
                 val page = apiService.searchVideos(query = query, pageToken = null)
                 putCachedPage(cacheKey, page)
+                if (requestId != latestSearchRequestId) return@launch
                 recordRecentQuery(query)
                 _uiState.update {
                     it.copy(
-                        query = query,
+                        activeQuery = query,
                         items = page.items,
                         nextPageToken = page.nextPageToken,
                         isLoading = false,
@@ -199,9 +226,10 @@ class YouTubeRepository(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: YouTubeApiException) {
+                if (requestId != latestSearchRequestId) return@launch
                 _uiState.update {
                     it.copy(
-                        query = query,
+                        activeQuery = query,
                         isLoading = false,
                         isLoadingMore = false,
                         hasSearched = true,
@@ -210,15 +238,20 @@ class YouTubeRepository(
                     )
                 }
             } catch (_: Throwable) {
+                if (requestId != latestSearchRequestId) return@launch
                 _uiState.update {
                     it.copy(
-                        query = query,
+                        activeQuery = query,
                         isLoading = false,
                         isLoadingMore = false,
                         hasSearched = true,
                         errorType = YouTubeErrorType.UNKNOWN,
                         errorMessage = "Ocurrió un error al buscar en YouTube. Inténtalo de nuevo."
                     )
+                }
+            } finally {
+                if (requestId == latestSearchRequestId) {
+                    activeSearchJob = null
                 }
             }
         }
