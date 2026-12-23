@@ -286,7 +286,6 @@ data class PlaybackUiState(
     val currentArtUri: Uri? = null,
     val currentContentUri: Uri? = null,
     val isPlaying: Boolean = false,
-    val hasActivePlaybackSession: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,

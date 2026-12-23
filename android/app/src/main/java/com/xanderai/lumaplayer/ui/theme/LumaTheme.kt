@@ -191,8 +191,8 @@ fun buildLumaPalette(
     val opacityScale = cardTransparency.coerceIn(0.15f, 1.0f)
 
     return if (isDark) {
-        val baseAlpha = (0.14f + opacityScale * 0.34f).coerceIn(0.14f, 0.56f)
-        val strongAlpha = (0.24f + opacityScale * 0.40f).coerceIn(0.24f, 0.72f)
+        val baseAlpha = (0.12f + opacityScale * 0.28f).coerceIn(0.12f, 0.46f)
+        val strongAlpha = (0.20f + opacityScale * 0.34f).coerceIn(0.20f, 0.62f)
         LumaGlassPalette(
             isDark = true,
             hasCustomBackground = hasCustomBackground,
@@ -200,22 +200,22 @@ fun buildLumaPalette(
             glassBlurLevel = glassBlurLevel,
             animationsEnabled = animationsEnabled,
             lightingEffectsEnabled = lightingEffectsEnabled,
-            backgroundTop = Color(0xFF040A18),
-            backgroundMid = Color(0xFF091632),
-            backgroundBottom = Color(0xFF030712),
-            glassSurface = Color(0xFF152544).copy(alpha = baseAlpha),
-            glassSurfaceStrong = Color(0xFF1B2F56).copy(alpha = strongAlpha),
-            glassHighlightBorder = Color(0x78E0F2FF),
-            glassSubtleBorder = Color(0x2EFFFFFF),
-            textPrimary = Color(0xFFF6F9FF),
-            textSecondary = Color(0xFFC2D2EC),
-            textMuted = Color(0xFF8AA0C4),
+            backgroundTop = Color(0xFF07131C),
+            backgroundMid = Color(0xFF0C1E28),
+            backgroundBottom = Color(0xFF050D13),
+            glassSurface = Color(0xFF152933).copy(alpha = baseAlpha),
+            glassSurfaceStrong = Color(0xFF1A323D).copy(alpha = strongAlpha),
+            glassHighlightBorder = Color(0x4ADFF5F2),
+            glassSubtleBorder = Color(0x22FFFFFF),
+            textPrimary = Color(0xFFF3F8F8),
+            textSecondary = Color(0xFFB7CCD1),
+            textMuted = Color(0xFF819BA2),
             accentPrimary = accentPrimary,
             accentSecondary = accentSecondary,
-            accentGlow = accentPrimary.copy(alpha = 0.38f),
-            orbOne = accentPrimary.copy(alpha = 0.34f),
-            orbTwo = Color(0xFF6A4CFF).copy(alpha = 0.28f),
-            navSurface = Color(0xFF0A152C).copy(alpha = (0.58f + opacityScale * 0.24f).coerceIn(0.55f, 0.88f)),
+            accentGlow = accentPrimary.copy(alpha = 0.32f),
+            orbOne = Color(0xFF1E5B5E).copy(alpha = 0.24f),
+            orbTwo = Color(0xFF4A3D28).copy(alpha = 0.18f),
+            navSurface = Color(0xFF09161E).copy(alpha = (0.64f + opacityScale * 0.22f).coerceIn(0.60f, 0.90f)),
             danger = Color(0xFFFF6B8A)
         )
     } else {

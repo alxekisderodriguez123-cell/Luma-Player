@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,6 +118,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -387,31 +391,34 @@ fun SettingsScreen(
         if (uri != null) onPickCustomBackground(uri)
     }
 
+    val settingsAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
             .padding(bottom = 148.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Configuración",
+            text = "Ajustes",
             color = palette.textPrimary,
             fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp
         )
 
         // Search Bar with magnifying glass
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Buscar configuración…") },
+            placeholder = { Text("Buscar configuración…", fontSize = 14.sp) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Buscar configuración",
-                    tint = palette.accentSecondary
+                    tint = settingsAccent
                 )
             },
             trailingIcon = {
@@ -426,12 +433,12 @@ fun SettingsScreen(
             keyboardActions = KeyboardActions(
                 onSearch = { searchResults.firstOrNull()?.let(jumpToSetting) }
             ),
-            shape = RoundedCornerShape(18.dp),
+            shape = CircleShape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = palette.accentSecondary,
-                unfocusedBorderColor = palette.glassSubtleBorder,
-                focusedContainerColor = palette.glassSurface,
-                unfocusedContainerColor = palette.glassSurface,
+                focusedBorderColor = settingsAccent.copy(alpha = 0.72f),
+                unfocusedBorderColor = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder,
+                focusedContainerColor = if (palette.isDark) Color.White.copy(alpha = 0.06f) else palette.glassSurface,
+                unfocusedContainerColor = if (palette.isDark) Color.White.copy(alpha = 0.05f) else palette.glassSurface,
                 focusedTextColor = palette.textPrimary,
                 unfocusedTextColor = palette.textPrimary
             ),
@@ -513,171 +520,254 @@ fun SettingsScreen(
         SectionLabel("Apariencia")
 
         val highlightAppearance = highlightedTargetKey == "sec_appearance"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
+        val subtleDividerColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassSubtleBorder.copy(alpha = 0.55f)
+        val pillContainerBg = if (palette.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.54f)
+        val pillContainerBorder = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder
+
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_appearance"))
+                .clip(RoundedCornerShape(20.dp))
                 .lumaRgbGlowBorder(
                     enabled = highlightAppearance,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
+                    cornerRadius = 20.dp,
+                    borderWidth = 2.dp
                 )
+                .padding(horizontal = if (highlightAppearance) 8.dp else 0.dp, vertical = if (highlightAppearance) 8.dp else 2.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Tema", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(settings.themeMode.label, color = palette.textSecondary, fontSize = 12.sp)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemePreviewTile(
-                            label = "Claro",
-                            selected = settings.themeMode == ThemeMode.LIGHT,
-                            brush = Brush.linearGradient(listOf(Color(0xFFEAF2FF), Color(0xFF9AC2FF))),
-                            onClick = { onSetThemeMode(ThemeMode.LIGHT) }
-                        )
-                        ThemePreviewTile(
-                            label = "Oscuro",
-                            selected = settings.themeMode == ThemeMode.DARK,
-                            brush = Brush.linearGradient(listOf(Color(0xFF06122B), Color(0xFF193C7A))),
-                            onClick = { onSetThemeMode(ThemeMode.DARK) }
-                        )
-                        ThemePreviewTile(
-                            label = "Auto",
-                            selected = settings.themeMode == ThemeMode.AUTO,
-                            brush = Brush.linearGradient(listOf(Color(0xFFEAF2FF), Color(0xFF0A1D42))),
-                            onClick = { onSetThemeMode(ThemeMode.AUTO) }
-                        )
-                    }
+            // Tema de la aplicación — Segmented Pill (Claro | Oscuro | Auto)
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(
+                    text = "Tema de la aplicación",
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val themeOptions = remember {
+                    listOf(
+                        ThemeMode.LIGHT to "Claro",
+                        ThemeMode.DARK to "Oscuro",
+                        ThemeMode.AUTO to "Auto"
+                    )
                 }
-
-                // Custom Background Selector (Imagen, GIF animado o Vídeo en bucle)
-                val highlightBg = highlightedTargetKey == "row_custom_bg"
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bringIntoViewRequester(requesterFor("row_custom_bg"))
-                        .clip(RoundedCornerShape(16.dp))
-                        .lumaRgbGlowBorder(
-                            enabled = highlightBg,
-                            cornerRadius = 16.dp,
-                            borderWidth = 2.dp
-                        )
-                        .padding(if (highlightBg) 6.dp else 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .clip(CircleShape)
+                        .background(pillContainerBg)
+                        .border(1.dp, pillContainerBorder, CircleShape)
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Fondo personalizado o dinámico", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val bgFile = settings.customBackgroundPath?.let { File(it) }?.takeIf { it.exists() }
-                        val resolvedBgType = when {
-                            bgFile == null -> CustomBackgroundType.NONE
-                            settings.customBackgroundType != CustomBackgroundType.NONE -> settings.customBackgroundType
-                            bgFile.extension.equals("gif", ignoreCase = true) -> CustomBackgroundType.GIF
-                            bgFile.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov", "m4v") -> CustomBackgroundType.VIDEO
-                            else -> CustomBackgroundType.IMAGE
-                        }
-                        val thumbModel = remember(context, bgFile, resolvedBgType) {
-                            when {
-                                bgFile == null -> null
-                                resolvedBgType == CustomBackgroundType.VIDEO -> ImageRequest.Builder(context)
-                                    .data(bgFile)
-                                    .videoFrameMillis(500)
-                                    .crossfade(false)
-                                    .build()
-                                else -> bgFile
+                    themeOptions.forEach { (mode, label) ->
+                        val selected = settings.themeMode == mode
+                        val activeBorderBrush = remember(palette.isDark, palette.accentPrimary, palette.accentSecondary) {
+                            if (palette.isDark) {
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF67D8BC).copy(alpha = 0.90f), Color(0xFFEBD2A0).copy(alpha = 0.85f))
+                                )
+                            } else {
+                                Brush.horizontalGradient(
+                                    listOf(palette.accentPrimary, palette.accentSecondary)
+                                )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .size(58.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(palette.backgroundMid)
-                                .border(1.dp, palette.glassHighlightBorder, RoundedCornerShape(14.dp)),
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        if (palette.isDark) Color(0xFF17313C).copy(alpha = 0.88f)
+                                        else palette.accentPrimary.copy(alpha = 0.14f)
+                                    } else Color.Transparent
+                                )
+                                .then(
+                                    if (selected) Modifier.border(1.3.dp, activeBorderBrush, CircleShape)
+                                    else Modifier
+                                )
+                                .clickable {
+                                    haptics.tick()
+                                    onSetThemeMode(mode)
+                                }
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (thumbModel != null) {
-                                AsyncImage(
-                                    model = thumbModel,
-                                    contentDescription = "Fondo actual",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (resolvedBgType == CustomBackgroundType.VIDEO || resolvedBgType == CustomBackgroundType.GIF) {
-                                    Text(
-                                        text = if (resolvedBgType == CustomBackgroundType.VIDEO) "VÍDEO" else "GIF",
-                                        color = Color.White,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(3.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color.Black.copy(alpha = 0.72f))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            } else {
-                                Icon(Icons.Rounded.Image, contentDescription = null, tint = palette.textMuted)
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = when (resolvedBgType) {
-                                    CustomBackgroundType.IMAGE -> "Imagen personalizada activa"
-                                    CustomBackgroundType.GIF -> "GIF animado en bucle activo"
-                                    CustomBackgroundType.VIDEO -> "Vídeo en bucle silencioso activo"
-                                    CustomBackgroundType.NONE -> "Fondo ambiental predeterminado"
-                                },
-                                color = palette.textPrimary,
+                                text = label,
+                                color = if (selected) palette.textPrimary else palette.textSecondary,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Imagen, GIF o vídeo (máx. 15 MB · vídeo hasta 15 s / 1080p)",
-                                color = palette.textMuted,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
+                    }
+                }
+            }
 
-                        TextButton(
-                            onClick = {
+            // Custom Background Selector (Imagen, GIF animado o Vídeo en bucle)
+            val highlightBg = highlightedTargetKey == "row_custom_bg"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(requesterFor("row_custom_bg"))
+                    .clip(RoundedCornerShape(16.dp))
+                    .lumaRgbGlowBorder(
+                        enabled = highlightBg,
+                        cornerRadius = 16.dp,
+                        borderWidth = 2.dp
+                    )
+                    .padding(if (highlightBg) 6.dp else 0.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Fondo personalizado",
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val bgFile = settings.customBackgroundPath?.let { File(it) }?.takeIf { it.exists() }
+                    val resolvedBgType = when {
+                        bgFile == null -> CustomBackgroundType.NONE
+                        settings.customBackgroundType != CustomBackgroundType.NONE -> settings.customBackgroundType
+                        bgFile.extension.equals("gif", ignoreCase = true) -> CustomBackgroundType.GIF
+                        bgFile.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov", "m4v") -> CustomBackgroundType.VIDEO
+                        else -> CustomBackgroundType.IMAGE
+                    }
+                    val thumbModel = remember(context, bgFile, resolvedBgType) {
+                        when {
+                            bgFile == null -> null
+                            resolvedBgType == CustomBackgroundType.VIDEO -> ImageRequest.Builder(context)
+                                .data(bgFile)
+                                .videoFrameMillis(500)
+                                .crossfade(false)
+                                .build()
+                            else -> bgFile
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (palette.isDark) Color.White.copy(alpha = 0.06f) else palette.backgroundMid)
+                            .border(1.dp, pillContainerBorder, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (thumbModel != null) {
+                            AsyncImage(
+                                model = thumbModel,
+                                contentDescription = "Fondo actual",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (resolvedBgType == CustomBackgroundType.VIDEO || resolvedBgType == CustomBackgroundType.GIF) {
+                                Text(
+                                    text = if (resolvedBgType == CustomBackgroundType.VIDEO) "VÍDEO" else "GIF",
+                                    color = Color.White,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(2.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.Black.copy(alpha = 0.72f))
+                                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else {
+                            Icon(Icons.Rounded.Image, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(22.dp))
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (resolvedBgType) {
+                                CustomBackgroundType.IMAGE -> "Imagen activa"
+                                CustomBackgroundType.GIF -> "GIF animado activo"
+                                CustomBackgroundType.VIDEO -> "Vídeo en bucle activo"
+                                CustomBackgroundType.NONE -> "Fondo predeterminado"
+                            },
+                            color = palette.textPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Imagen, GIF o vídeo (máx. 15 MB)",
+                            color = palette.textMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(pillContainerBg)
+                            .border(1.dp, pillContainerBorder, CircleShape)
+                            .clickable {
                                 haptics.tick()
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                                 )
                             }
-                        ) {
-                            Text(if (bgFile != null) "Cambiar" else "Elegir", color = palette.accentSecondary)
-                        }
-                        if (bgFile != null) {
-                            IconButton(onClick = {
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = settingsAccent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (bgFile != null) "Cambiar" else "Elegir",
+                            color = settingsAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+
+                    if (bgFile != null) {
+                        IconButton(
+                            onClick = {
                                 haptics.impact()
                                 onRemoveCustomBackground()
-                            }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar fondo", tint = palette.danger)
-                            }
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Eliminar fondo",
+                                tint = palette.danger,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
+            }
 
-                // Glass & Background Sliders
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+            // Ajustes del fondo (Sliders con degradado turquesa -> oro cálido)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Ajustes del fondo",
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 SettingsSliderRow(
                     label = "Desenfoque del fondo",
                     valueLabel = "${(settings.backgroundBlur * 100).toInt()}%",
@@ -699,133 +789,147 @@ fun SettingsScreen(
                     valueRange = 0.45f..1.3f,
                     onValueChange = onSetBackgroundBrightness
                 )
-                // Liquid Glass rendering quality mode (integrated directly into Appearance)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Calidad Liquid Glass",
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = settings.liquidGlassMode.subtitle,
-                        color = palette.textSecondary,
-                        fontSize = 12.sp
-                    )
-                    val modeRows = remember { LiquidGlassMode.entries.chunked(2) }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        modeRows.forEach { rowModes ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                rowModes.forEach { mode ->
-                                    val selected = settings.liquidGlassMode == mode
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(
-                                                if (selected) palette.accentPrimary.copy(alpha = 0.24f)
-                                                else palette.glassSurface
-                                            )
-                                            .border(
-                                                width = if (selected) 1.4.dp else 0.9.dp,
-                                                color = if (selected) palette.accentSecondary else palette.glassSubtleBorder,
-                                                shape = RoundedCornerShape(14.dp)
-                                            )
-                                            .clickable {
-                                                haptics.tick()
-                                                onSetLiquidGlassMode(mode)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = mode.label,
-                                            color = if (selected) palette.textPrimary else palette.textSecondary,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+            // Calidad Liquid Glass — Single-Row Segmented Pill Bar
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Calidad Liquid Glass",
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = settings.liquidGlassMode.subtitle,
+                    color = palette.textMuted,
+                    fontSize = 11.5.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(pillContainerBg)
+                        .border(1.dp, pillContainerBorder, CircleShape)
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val modes = LiquidGlassMode.entries
+                    modes.forEachIndexed { idx, mode ->
+                        val selected = settings.liquidGlassMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        if (palette.isDark) Color(0xFF173A3B).copy(alpha = 0.90f)
+                                        else palette.accentPrimary.copy(alpha = 0.14f)
+                                    } else Color.Transparent
+                                )
+                                .then(
+                                    if (selected) Modifier.border(1.2.dp, settingsAccent.copy(alpha = 0.85f), CircleShape)
+                                    else Modifier
+                                )
+                                .clickable {
+                                    haptics.tick()
+                                    onSetLiquidGlassMode(mode)
                                 }
-                            }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (selected) palette.textPrimary else palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    }
-                }
-
-                SettingsSliderRow(
-                    label = "Opacidad de tarjetas cristal",
-                    valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
-                    value = settings.cardTransparency,
-                    valueRange = 0.15f..1f,
-                    onValueChange = onSetCardTransparency
-                )
-
-                SettingsSliderRow(
-                    label = "Desenfoque del cristal (Liquid Glass)",
-                    valueLabel = if (settings.liquidGlassMode == LiquidGlassMode.FULL || settings.liquidGlassMode == LiquidGlassMode.BALANCED) {
-                        "${(settings.glassBlurLevel * 100).toInt()}%"
-                    } else {
-                        "Inactivo"
-                    },
-                    value = settings.glassBlurLevel,
-                    valueRange = 0f..1f,
-                    onValueChange = onSetGlassBlurLevel
-                )
-
-                // Accent colors
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Acento de color", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        AccentPreset.entries.forEach { preset ->
-                            val selected = settings.accentPreset == preset
+                        if (idx < modes.lastIndex && !selected && settings.liquidGlassMode != modes[idx + 1]) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(preset.primaryHex))
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        haptics.tick()
-                                        onSetAccentPreset(preset)
-                                    }
+                                    .width(1.dp)
+                                    .height(14.dp)
+                                    .background(subtleDividerColor)
                             )
                         }
                     }
                 }
+            }
 
+            SettingsSliderRow(
+                label = "Opacidad de tarjetas cristal",
+                valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
+                value = settings.cardTransparency,
+                valueRange = 0.15f..1f,
+                onValueChange = onSetCardTransparency
+            )
+
+            SettingsSliderRow(
+                label = "Desenfoque del cristal",
+                valueLabel = if (settings.liquidGlassMode == LiquidGlassMode.FULL || settings.liquidGlassMode == LiquidGlassMode.BALANCED) {
+                    "${(settings.glassBlurLevel * 100).toInt()}%"
+                } else {
+                    "Inactivo"
+                },
+                value = settings.glassBlurLevel,
+                valueRange = 0f..1f,
+                onValueChange = onSetGlassBlurLevel
+            )
+
+            // Accent colors
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Acento de color", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.glassSurfaceStrong)
-                        .clickable {
-                            haptics.impact()
-                            onRestoreDefaultAppearance()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(Icons.Rounded.Restore, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Restaurar apariencia predeterminada",
-                        color = palette.textPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    AccentPreset.entries.forEach { preset ->
+                        val selected = settings.accentPreset == preset
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.primaryHex))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    haptics.tick()
+                                    onSetAccentPreset(preset)
+                                }
+                        )
+                    }
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(pillContainerBg)
+                    .border(1.dp, pillContainerBorder, CircleShape)
+                    .clickable {
+                        haptics.impact()
+                        onRestoreDefaultAppearance()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Rounded.Restore, contentDescription = null, tint = settingsAccent, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Restaurar apariencia predeterminada",
+                    color = palette.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 
@@ -2632,9 +2736,10 @@ private fun SectionLabel(text: String) {
     val palette = LocalLumaPalette.current
     Text(
         text = text,
-        color = palette.textSecondary,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold
+        color = palette.textPrimary,
+        fontSize = 15.5.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 6.dp)
     )
 }
 
@@ -2647,50 +2752,82 @@ private fun SettingsSliderRow(
     onValueChange: (Float) -> Unit
 ) {
     val palette = LocalLumaPalette.current
+    val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+    val fraction = ((clamped - valueRange.start) / span).coerceIn(0f, 1f)
+    val valueTint = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val gradStart = if (palette.isDark) Color(0xFF4BB8B8) else palette.accentPrimary
+    val gradEnd = if (palette.isDark) Color(0xFFEBD2A0) else palette.accentSecondary
+    val trackBg = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(valueLabel, color = palette.accentSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(valueLabel, color = valueTint, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
         }
-        Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = palette.accentPrimary,
-                inactiveTrackColor = palette.glassSubtleBorder
-            )
-        )
-    }
-}
-
-@Composable
-private fun ThemePreviewTile(
-    label: String,
-    selected: Boolean,
-    brush: Brush,
-    onClick: () -> Unit
-) {
-    val palette = LocalLumaPalette.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(brush)
-                .border(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) palette.accentSecondary else palette.glassSubtleBorder,
-                    shape = RoundedCornerShape(12.dp)
+                .fillMaxWidth()
+                .height(34.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .padding(horizontal = 8.dp)
+            ) {
+                val trackH = 4.dp.toPx()
+                val cy = size.height / 2f
+                val trackTop = cy - trackH / 2f
+                val radius = CornerRadius(trackH / 2f, trackH / 2f)
+                drawRoundRect(
+                    color = trackBg,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(size.width, trackH),
+                    cornerRadius = radius
                 )
-                .clickable(onClick = onClick)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(label, color = if (selected) palette.textPrimary else palette.textMuted, fontSize = 10.sp)
+                val fillW = (size.width * fraction).coerceAtLeast(0f)
+                if (fillW > 1f) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(gradStart, gradEnd),
+                            startX = 0f,
+                            endX = size.width
+                        ),
+                        topLeft = Offset(0f, trackTop),
+                        size = Size(fillW, trackH),
+                        cornerRadius = radius
+                    )
+                }
+                val thumbW = 6.dp.toPx()
+                val thumbH = 16.dp.toPx()
+                val thumbX = (size.width * fraction - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
+                drawRoundRect(
+                    color = if (palette.isDark) Color(0xFFF3E2B8) else Color.White,
+                    topLeft = Offset(thumbX, cy - thumbH / 2f),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
+                )
+            }
+            Slider(
+                value = clamped,
+                onValueChange = onValueChange,
+                valueRange = valueRange,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.Transparent,
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -2701,28 +2838,48 @@ private fun <T> SegmentedChoiceRow(
     onSelect: (T) -> Unit
 ) {
     val palette = LocalLumaPalette.current
+    val activeAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.glassSubtleBorder.copy(alpha = 0.45f))
+            .clip(CircleShape)
+            .background(if (palette.isDark) Color.White.copy(alpha = 0.06f) else palette.glassSubtleBorder.copy(alpha = 0.45f))
+            .border(
+                width = 1.dp,
+                color = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder,
+                shape = CircleShape
+            )
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         options.forEach { (value, label) ->
             val isSelected = value == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (isSelected) palette.accentPrimary else Color.Transparent)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) {
+                            if (palette.isDark) Color(0xFF173A3B).copy(alpha = 0.90f)
+                            else palette.accentPrimary
+                        } else Color.Transparent
+                    )
+                    .then(
+                        if (isSelected && palette.isDark) {
+                            Modifier.border(1.1.dp, activeAccent.copy(alpha = 0.85f), CircleShape)
+                        } else Modifier
+                    )
                     .clickable { onSelect(value) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) Color.White else palette.textSecondary,
+                    color = when {
+                        isSelected && palette.isDark -> palette.textPrimary
+                        isSelected -> Color.White
+                        else -> palette.textSecondary
+                    },
                     fontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
@@ -2742,6 +2899,7 @@ private fun SettingsToggleRow(
     horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     val palette = LocalLumaPalette.current
+    val toggleAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2749,7 +2907,7 @@ private fun SettingsToggleRow(
             .padding(horizontal = horizontalPadding, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = toggleAccent, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = palette.textPrimary, fontSize = 14.sp)
@@ -2767,8 +2925,12 @@ private fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = palette.accentPrimary
+                checkedThumbColor = if (palette.isDark) Color(0xFF0A2424) else Color.White,
+                checkedTrackColor = toggleAccent,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = if (palette.isDark) Color.White.copy(alpha = 0.72f) else palette.textMuted,
+                uncheckedTrackColor = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder,
+                uncheckedBorderColor = Color.Transparent
             )
         )
     }
@@ -2782,14 +2944,15 @@ private fun SettingsNavRow(
     onClick: () -> Unit
 ) {
     val palette = LocalLumaPalette.current
+    val navAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentSecondary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = navAccent, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Text(title, color = palette.textPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(valueText, color = palette.textMuted, fontSize = 12.sp)

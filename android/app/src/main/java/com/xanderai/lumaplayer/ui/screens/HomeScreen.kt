@@ -279,12 +279,14 @@ fun HomeScreen(
         return
     }
 
+    val homeAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 186.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            contentPadding = PaddingValues(top = 10.dp, bottom = 176.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
         // Top Brand Bar
         item(key = "home_brand_bar", contentType = "header") {
@@ -296,44 +298,57 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LumaLogoMark(size = 28.dp)
+                    LumaLogoMark(size = 26.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Aureo Player",
                         color = palette.textPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp
                     )
                 }
-                Row {
-                    IconButton(onClick = {
-                        haptics.tick()
-                        onOpenHomeLayoutCustomizer()
-                    }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            onOpenHomeLayoutCustomizer()
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = "Personalizar Inicio",
-                            tint = palette.textPrimary
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
-                    IconButton(onClick = {
-                        haptics.tick()
-                        onOpenSearch()
-                    }) {
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            onOpenSearch()
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Buscar",
-                            tint = palette.textPrimary
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    IconButton(onClick = {
-                        haptics.tick()
-                        onNavigateSettings()
-                    }) {
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            onNavigateSettings()
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Configuración",
-                            tint = palette.textPrimary
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
@@ -363,62 +378,80 @@ fun HomeScreen(
                 }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(
                         items = shortcuts,
                         key = { it.first },
                         contentType = { "shortcut_pill" }
                     ) { (label, icon, action) ->
-                        LiquidGlassCard(
-                            cornerRadius = 16.dp,
-                            tier = LumaGlassTier.ROW,
-                            onClick = {
-                                haptics.tick()
-                                action()
-                            }
+                        val pillBg = if (palette.isDark) {
+                            Color.White.copy(alpha = 0.07f)
+                        } else {
+                            Color.White.copy(alpha = 0.62f)
+                        }
+                        val pillBorder = if (palette.isDark) {
+                            Color.White.copy(alpha = 0.14f)
+                        } else {
+                            palette.glassSubtleBorder
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .border(1.dp, pillBorder, CircleShape)
+                                .clickable {
+                                    haptics.tick()
+                                    action()
+                                }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = label,
-                                    tint = palette.accentSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = label,
-                                    color = palette.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = label,
+                                color = palette.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
                         }
                     }
                     item(key = "shortcut_customize") {
-                        LiquidGlassCard(
-                            cornerRadius = 16.dp,
-                            tier = LumaGlassTier.ROW,
-                            onClick = {
-                                haptics.tick()
-                                onOpenQuickActionsCustomizer()
-                            }
+                        val pillBg = if (palette.isDark) {
+                            Color.White.copy(alpha = 0.06f)
+                        } else {
+                            Color.White.copy(alpha = 0.56f)
+                        }
+                        val pillBorder = if (palette.isDark) {
+                            Color.White.copy(alpha = 0.12f)
+                        } else {
+                            palette.glassSubtleBorder
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .border(1.dp, pillBorder, CircleShape)
+                                .clickable {
+                                    haptics.tick()
+                                    onOpenQuickActionsCustomizer()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Configurar acciones rápidas",
-                                    tint = palette.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Configurar acciones rápidas",
+                                tint = palette.textMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
                 }
@@ -458,13 +491,13 @@ fun HomeScreen(
                     .padding(horizontal = 18.dp)
                     .lumaRgbGlowBorder(
                         enabled = playbackState.currentMediaId != null && effects.effectiveLighting,
-                        cornerRadius = 24.dp,
-                        borderWidth = 2.dp,
-                        glowSpread = 13.dp,
+                        cornerRadius = 22.dp,
+                        borderWidth = 1.6.dp,
+                        glowSpread = 12.dp,
                         animate = playbackState.isPlaying,
-                        alphaMultiplier = if (playbackState.isPlaying) 1.08f else 0.66f
+                        alphaMultiplier = if (playbackState.isPlaying) 0.96f else 0.50f
                     ),
-                cornerRadius = 24.dp,
+                cornerRadius = 22.dp,
                 strong = true,
                 onClick = {
                     if (playbackState.currentMediaId != null) {
@@ -477,47 +510,56 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ArtworkThumbnail(
                         artUri = heroArt,
                         title = heroTitle,
-                        modifier = Modifier.size(84.dp),
-                        cornerRadius = 18.dp,
-                        targetSizeDp = 84.dp
+                        modifier = Modifier.size(72.dp),
+                        cornerRadius = 14.dp,
+                        targetSizeDp = 72.dp
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (playbackState.currentMediaId != null) "Reproducción actual" else "Listo para escuchar",
-                            color = palette.accentSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            color = homeAccent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = heroTitle,
                             color = palette.textPrimary,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = heroSubtitle,
                             color = palette.textSecondary,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(palette.accentPrimary.copy(alpha = 0.25f))
+                            .background(
+                                if (palette.isDark) Color.White.copy(alpha = 0.14f)
+                                else Color.White.copy(alpha = 0.72f)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.75f),
+                                shape = CircleShape
+                            )
                             .clickable {
                                 haptics.impact()
                                 if (playbackState.currentMediaId != null) {
@@ -540,7 +582,7 @@ fun HomeScreen(
                                 imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = "Reproducir o pausar",
                                 tint = palette.textPrimary,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -551,6 +593,7 @@ fun HomeScreen(
         // YouTube Online Search & Playback Card
         item(key = "home_youtube_card", contentType = "youtube_entry") {
             LiquidGlassCard(
+                cornerRadius = 18.dp,
                 tier = LumaGlassTier.ROW,
                 onClick = {
                     haptics.tick()
@@ -563,22 +606,22 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    YouTubeLogoBadge(width = 36.dp, height = 25.dp)
-                    Spacer(modifier = Modifier.width(14.dp))
+                    YouTubeLogoBadge(width = 34.dp, height = 24.dp)
+                    Spacer(modifier = Modifier.width(13.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "YouTube",
                             color = palette.textPrimary,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Buscar y reproducir música y vídeos online",
                             color = palette.textSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -586,7 +629,8 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = "Abrir YouTube",
-                        tint = palette.textMuted
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -621,13 +665,13 @@ fun HomeScreen(
                                 CoverFlowCarousel(
                                     items = featuredRecents,
                                     key = { _, t -> "recent_${t.id}" },
-                                    baseCardWidth = 154.dp,
+                                    baseCardWidth = 144.dp,
                                     onItemClick = { idx, _ -> onPlayTracks(featuredRecents, idx) },
                                     contentType = "recent_track"
                                 ) { _, track, isCentered, cardWidth, onCardClick ->
                                     val isTrackPlaying = track.id == playbackState.currentMediaId
                                     LiquidGlassCard(
-                                        cornerRadius = 20.dp,
+                                        cornerRadius = 18.dp,
                                         strong = isCentered || isTrackPlaying,
                                         tier = if (isCentered) LumaGlassTier.CARD else LumaGlassTier.ROW,
                                         enableBackdropBlur = false,
@@ -637,44 +681,44 @@ fun HomeScreen(
                                             .then(
                                                 if (isTrackPlaying) {
                                                     Modifier.border(
-                                                        BorderStroke(1.5.dp, palette.accentSecondary.copy(alpha = 0.78f)),
-                                                        RoundedCornerShape(20.dp)
+                                                        BorderStroke(1.3.dp, homeAccent.copy(alpha = 0.85f)),
+                                                        RoundedCornerShape(18.dp)
                                                     )
                                                 } else Modifier
                                             )
                                     ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
+                                        Column(modifier = Modifier.padding(8.dp)) {
                                             Box {
                                                 ArtworkThumbnail(
                                                     artUri = track.albumArtUri,
                                                     title = track.title,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(cardWidth - 20.dp),
-                                                    cornerRadius = 14.dp,
-                                                    targetSizeDp = 154.dp
+                                                        .height(cardWidth - 16.dp),
+                                                    cornerRadius = 12.dp,
+                                                    targetSizeDp = 144.dp
                                                 )
                                                 if (isTrackPlaying) {
                                                     Box(
                                                         modifier = Modifier
                                                             .align(Alignment.BottomEnd)
-                                                            .padding(6.dp)
+                                                            .padding(5.dp)
                                                             .clip(RoundedCornerShape(8.dp))
-                                                            .background(Color.Black.copy(alpha = 0.6f))
-                                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                            .background(Color.Black.copy(alpha = 0.58f))
+                                                            .padding(horizontal = 5.dp, vertical = 3.dp)
                                                     ) {
                                                         MiniEqualizerIndicator(
                                                             isPlaying = playbackState.isPlaying,
-                                                            accentColor = palette.accentSecondary
+                                                            accentColor = homeAccent
                                                         )
                                                     }
                                                 }
                                             }
-                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Spacer(modifier = Modifier.height(7.dp))
                                             Text(
                                                 text = track.title,
-                                                color = if (isTrackPlaying) palette.accentSecondary else palette.textPrimary,
-                                                fontSize = 13.sp,
+                                                color = if (isTrackPlaying) homeAccent else palette.textPrimary,
+                                                fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -699,7 +743,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "Organización inteligente",
@@ -709,11 +753,11 @@ fun HomeScreen(
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 LiquidGlassCard(
                                     modifier = Modifier.weight(1f),
-                                    cornerRadius = 18.dp,
+                                    cornerRadius = 16.dp,
                                     tier = LumaGlassTier.ROW,
                                     enableBackdropBlur = false,
                                     onClick = {
@@ -721,15 +765,15 @@ fun HomeScreen(
                                         onNavigateTags()
                                     }
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.Label, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
-                                        Text("Etiquetas", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text("$tagsCount creadas", color = palette.textMuted, fontSize = 10.sp)
+                                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.Label, contentDescription = null, tint = homeAccent, modifier = Modifier.size(19.dp))
+                                        Text("Etiquetas", color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("$tagsCount creadas", color = palette.textMuted, fontSize = 10.sp, maxLines = 1)
                                     }
                                 }
                                 LiquidGlassCard(
                                     modifier = Modifier.weight(1f),
-                                    cornerRadius = 18.dp,
+                                    cornerRadius = 16.dp,
                                     tier = LumaGlassTier.ROW,
                                     enableBackdropBlur = false,
                                     onClick = {
@@ -737,15 +781,15 @@ fun HomeScreen(
                                         onNavigateSmartPlaylists()
                                     }
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
-                                        Text("Inteligentes", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text("$smartPlaylistsCount listas", color = palette.textMuted, fontSize = 10.sp)
+                                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = homeAccent, modifier = Modifier.size(19.dp))
+                                        Text("Inteligentes", color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("$smartPlaylistsCount listas", color = palette.textMuted, fontSize = 10.sp, maxLines = 1)
                                     }
                                 }
                                 LiquidGlassCard(
                                     modifier = Modifier.weight(1f),
-                                    cornerRadius = 18.dp,
+                                    cornerRadius = 16.dp,
                                     tier = LumaGlassTier.ROW,
                                     enableBackdropBlur = false,
                                     onClick = {
@@ -753,10 +797,10 @@ fun HomeScreen(
                                         onNavigateStats()
                                     }
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.BarChart, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(20.dp))
-                                        Text("Estadísticas", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text("Ver resumen", color = palette.textMuted, fontSize = 10.sp)
+                                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.BarChart, contentDescription = null, tint = homeAccent, modifier = Modifier.size(19.dp))
+                                        Text("Estadísticas", color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("Ver resumen", color = palette.textMuted, fontSize = 10.sp, maxLines = 1)
                                     }
                                 }
                             }

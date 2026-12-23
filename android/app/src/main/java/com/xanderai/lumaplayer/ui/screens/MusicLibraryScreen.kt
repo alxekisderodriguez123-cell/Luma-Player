@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -526,42 +527,29 @@ fun MusicLibraryScreen(
                 )
             }
 
-            LiquidGlassCard(
-                cornerRadius = 14.dp,
-                strong = searchOpen,
-                tier = LumaGlassTier.ROW,
-                enableBackdropBlur = false,
+            IconButton(
                 onClick = {
                     haptics.tick()
                     searchOpen = !searchOpen
                     if (!searchOpen) searchQuery = ""
                 },
-                modifier = if (searchOpen) {
-                    Modifier.border(
-                        BorderStroke(1.2.dp, resolvedAccent.copy(alpha = 0.7f)),
-                        RoundedCornerShape(14.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .then(
+                        if (searchOpen) {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(resolvedAccent.copy(alpha = 0.16f))
+                                .border(1.dp, resolvedAccent.copy(alpha = 0.6f), CircleShape)
+                        } else Modifier
                     )
-                } else Modifier
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                        contentDescription = if (searchOpen) "Cerrar búsqueda" else "Buscar en biblioteca",
-                        tint = if (searchOpen) resolvedAccent else palette.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (searchOpen) "Cerrar" else "Buscar",
-                        color = if (searchOpen) resolvedAccent else palette.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
+                Icon(
+                    imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (searchOpen) "Cerrar búsqueda" else "Buscar en biblioteca",
+                    tint = if (searchOpen) resolvedAccent else palette.textPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
             }
 
             IconButton(
@@ -574,7 +562,8 @@ fun MusicLibraryScreen(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Actualizar biblioteca",
-                    tint = palette.textPrimary
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -849,69 +838,84 @@ fun MusicLibraryScreen(
 
         // Segmented Tabs (hidden in dedicated Favorites-only view)
         if (!favoritesOnlyMode) {
-            LiquidGlassCard(
+            val tabTrackBg = if (palette.isDark) {
+                Color.White.copy(alpha = 0.08f)
+            } else {
+                Color.White.copy(alpha = 0.52f)
+            }
+            val tabTrackBorder = if (palette.isDark) {
+                Color.White.copy(alpha = 0.14f)
+            } else {
+                palette.glassSubtleBorder
+            }
+            val tabLabels = listOf("Canciones", "Álbumes", "Artistas")
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                cornerRadius = 18.dp,
-                tier = LumaGlassTier.ROW
+                    .padding(horizontal = 18.dp)
+                    .clip(CircleShape)
+                    .background(tabTrackBg)
+                    .border(1.dp, tabTrackBorder, CircleShape)
+                    .padding(3.dp)
             ) {
-                val tabLabels = listOf("Canciones", "Álbumes", "Artistas")
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp)
-                ) {
-                    val tabWidth = maxWidth / tabLabels.size
-                    val indicatorOffsetState = animateDpAsState(
-                        targetValue = tabWidth * selectedTab,
-                        animationSpec = if (effects.effectiveAnimations) {
-                            spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        } else tween(1),
-                        label = "library_tab_indicator"
-                    )
-                    val tabPillShape = remember { RoundedCornerShape(14.dp) }
-                    val tabPillBrush = remember(palette.accentPrimary, palette.accentSecondary) {
+                val tabWidth = maxWidth / tabLabels.size
+                val indicatorOffsetState = animateDpAsState(
+                    targetValue = tabWidth * selectedTab,
+                    animationSpec = if (effects.effectiveAnimations) {
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    } else tween(1),
+                    label = "library_tab_indicator"
+                )
+                val tabPillBrush = remember(palette.isDark, palette.accentPrimary, palette.accentSecondary) {
+                    if (palette.isDark) {
                         Brush.horizontalGradient(
-                            listOf(palette.accentPrimary, palette.accentSecondary.copy(alpha = 0.85f))
+                            listOf(Color(0xFF72D9C7), Color(0xFF54BFA8))
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(palette.accentPrimary, palette.accentSecondary.copy(alpha = 0.9f))
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(indicatorOffsetState.value.roundToPx(), 0) }
-                            .width(tabWidth)
-                            .height(38.dp)
-                            .clip(tabPillShape)
-                            .background(tabPillBrush)
-                            .border(1.dp, palette.glassHighlightBorder.copy(alpha = 0.4f), tabPillShape)
-                    )
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        tabLabels.forEachIndexed { idx, label ->
-                            val active = selectedTab == idx
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        haptics.tick()
-                                        selectedTab = idx
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (active) Color.White else palette.textSecondary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                }
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(indicatorOffsetState.value.roundToPx(), 0) }
+                        .width(tabWidth)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(tabPillBrush)
+                )
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    tabLabels.forEachIndexed { idx, label ->
+                        val active = selectedTab == idx
+                        val textColor = when {
+                            active && palette.isDark -> Color(0xFF06211D)
+                            active -> Color.White
+                            else -> palette.textSecondary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    haptics.tick()
+                                    selectedTab = idx
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = textColor,
+                                fontSize = 13.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                            )
                         }
                     }
                 }
@@ -2538,35 +2542,44 @@ private fun LibraryControlChip(
     onClick: () -> Unit
 ) {
     val palette = LocalLumaPalette.current
-    LiquidGlassCard(
-        cornerRadius = 12.dp,
-        strong = active,
-        tier = LumaGlassTier.ROW,
-        enableBackdropBlur = false,
-        onClick = onClick,
-        modifier = if (active) {
-            Modifier.border(BorderStroke(1.dp, accentColor.copy(alpha = 0.7f)), RoundedCornerShape(12.dp))
-        } else Modifier
+    val chipAccent = if (palette.isDark && accentColor == palette.accentSecondary) {
+        Color(0xFF67D8BC)
+    } else {
+        accentColor
+    }
+    val bgColor = when {
+        active -> chipAccent.copy(alpha = 0.16f)
+        palette.isDark -> Color.White.copy(alpha = 0.06f)
+        else -> Color.White.copy(alpha = 0.58f)
+    }
+    val borderColor = when {
+        active -> chipAccent.copy(alpha = 0.55f)
+        palette.isDark -> Color.White.copy(alpha = 0.14f)
+        else -> palette.glassSubtleBorder
+    }
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(1.dp, borderColor, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (active) accentColor else palette.textSecondary,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = label,
-                color = if (active) accentColor else palette.textPrimary,
-                fontSize = 11.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) chipAccent else palette.textSecondary,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            color = if (active) chipAccent else palette.textPrimary,
+            fontSize = 11.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 
@@ -2988,42 +3001,21 @@ private fun TrackRow(
         label = "track_row_vpad"
     )
 
-    LiquidGlassCard(
-        modifier = modifier
-            .then(
-                if (isCurrentTrack && !isDragging) {
-                    Modifier.lumaRgbGlowBorder(
-                        enabled = true,
-                        cornerRadius = 16.dp,
-                        borderWidth = 1.6.dp,
-                        glowSpread = 14.dp,
-                        animate = isActivelyPlaying,
-                        alphaMultiplier = if (isActivelyPlaying) 1.12f else 0.72f
-                    )
-                } else if (isDragging) {
-                    Modifier.border(
-                        BorderStroke(1.6.dp, activeBorderColor),
-                        RoundedCornerShape(16.dp)
-                    )
-                } else Modifier
-            ),
-        cornerRadius = 16.dp,
-        strong = isCurrentTrack || isTempHighlighted || isWheelCentered || isDragging,
-        tier = if (isWheelCentered || isDragging) LumaGlassTier.CARD else LumaGlassTier.ROW,
-        enableBackdropBlur = false,
-        onClick = { onTrackClick(index, track) }
-    ) {
+    val rowAccent = if (palette.isDark) Color(0xFF67D8BC) else activeAccent
+    val elevateCard = isCurrentTrack || isTempHighlighted || isDragging || (selectionMode && isSelected)
+
+    val rowContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
                     when {
-                        selectionMode && isSelected -> Modifier.background(activeAccent.copy(alpha = 0.2f))
+                        selectionMode && isSelected -> Modifier.background(activeAccent.copy(alpha = 0.16f))
                         highlightColor != Color.Transparent -> Modifier.background(highlightColor)
                         else -> Modifier
                     }
                 )
-                .padding(horizontal = 10.dp, vertical = rowVPad),
+                .padding(horizontal = if (elevateCard) 11.dp else 4.dp, vertical = rowVPad),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selectionMode) {
@@ -3071,14 +3063,15 @@ private fun TrackRow(
             if (isCurrentTrack) {
                 MiniEqualizerIndicator(
                     isPlaying = isActivelyPlaying,
-                    accentColor = activeAccent,
+                    accentColor = rowAccent,
                     modifier = Modifier.padding(end = 6.dp)
                 )
             }
             Text(
                 text = durationLabel,
-                color = if (isCurrentTrack) activeAccent else palette.textMuted,
-                fontSize = 12.sp
+                color = if (isCurrentTrack) rowAccent else palette.textMuted,
+                fontSize = 12.sp,
+                fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Normal
             )
             IconButton(
                 onClick = { onToggleFavoriteTrack(track.id) },
@@ -3222,6 +3215,45 @@ private fun TrackRow(
                     }
                 }
             }
+        }
+    }
+
+    if (elevateCard) {
+        LiquidGlassCard(
+            modifier = modifier
+                .then(
+                    if (isCurrentTrack && !isDragging) {
+                        Modifier.lumaRgbGlowBorder(
+                            enabled = true,
+                            cornerRadius = 18.dp,
+                            borderWidth = 1.6.dp,
+                            glowSpread = 13.dp,
+                            animate = isActivelyPlaying,
+                            alphaMultiplier = if (isActivelyPlaying) 1.04f else 0.62f
+                        )
+                    } else if (isDragging) {
+                        Modifier.border(
+                            BorderStroke(1.5.dp, activeBorderColor),
+                            RoundedCornerShape(18.dp)
+                        )
+                    } else Modifier
+                ),
+            cornerRadius = 18.dp,
+            strong = true,
+            tier = LumaGlassTier.CARD,
+            enableBackdropBlur = false,
+            onClick = { onTrackClick(index, track) }
+        ) {
+            rowContent()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onTrackClick(index, track) }
+        ) {
+            rowContent()
         }
     }
 }

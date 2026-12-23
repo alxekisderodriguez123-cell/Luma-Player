@@ -354,175 +354,6 @@ fun Modifier.lumaRgbGlowBorder(
         }
 }
 
-/**
- * Organic ambient RGB perimeter illumination inspired by Google's 4 colors
- * (blue, red, yellow, green) gently harmonized with the active song's palette.
- * - API 33+ (Android 13+): Full-screen AGSL RuntimeShader generating a continuous,
- *   irregularly breathing exponential light field with zero hard/rectangular edges.
- * - API 26-32 fallback: 6 wide overlapping soft radial light clouds drifting around
- *   the screen edges (never rigid rectangular strokes).
- */
-@Composable
-fun GoogleRgbEdgeHalo(
-    dynamicPalette: DynamicArtworkPalette? = null,
-    isPlaying: Boolean = false,
-    cornerRadius: Dp = 28.dp,
-    audioEnergy: Float = 0f,
-    modifier: Modifier = Modifier
-) {
-    val effects = LocalLumaEffects.current
-    val palette = LocalLumaPalette.current
-    val glassMode = effects.effectiveGlassMode
-    if (glassMode == LiquidGlassMode.OFF || !effects.effectiveLighting) return
-
-    // Progressive smooth fade driven exclusively by active Media3 playback session
-    val fadeSpec = if (isPlaying) {
-        tween<Float>(durationMillis = effects.duration(520), easing = FastOutSlowInEasing)
-    } else {
-        tween<Float>(durationMillis = effects.duration(620), easing = FastOutSlowInEasing)
-    }
-    val activeVisibility by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = fadeSpec,
-        label = "edge_halo_visibility"
-    )
-
-    // Strictly zero rendering, shader work, or infinite animation loops when paused/stopped
-    if (!isPlaying && activeVisibility <= 0.002f) return
-
-    val isFull = glassMode == LiquidGlassMode.FULL
-    val isLight = glassMode == LiquidGlassMode.LIGHT
-
-    val gBlue = Color(0xFF4285F4)
-    val gRed = Color(0xFFEA4335)
-    val gYellow = Color(0xFFFBBC05)
-    val gGreen = Color(0xFF34A853)
-
-    val hasArt = dynamicPalette?.hasArtwork == true && effects.effectiveDynamicColors
-    val blendRatio = if (hasArt) 0.24f else 0f
-    val c0 by animateColorAsState(
-        if (hasArt) lerp(gBlue, dynamicPalette!!.primary, blendRatio) else gBlue,
-        tween(effects.duration(1300)),
-        label = "edge_rgb_0"
-    )
-    val c1 by animateColorAsState(
-        if (hasArt) lerp(gRed, dynamicPalette!!.complementary, blendRatio) else gRed,
-        tween(effects.duration(1300)),
-        label = "edge_rgb_1"
-    )
-    val c2 by animateColorAsState(
-        if (hasArt) lerp(gYellow, dynamicPalette!!.accent, blendRatio * 0.8f) else gYellow,
-        tween(effects.duration(1300)),
-        label = "edge_rgb_2"
-    )
-    val c3 by animateColorAsState(
-        if (hasArt) lerp(gGreen, dynamicPalette!!.secondary, blendRatio) else gGreen,
-        tween(effects.duration(1300)),
-        label = "edge_rgb_3"
-    )
-
-    val shouldAnimate = !isLight && effects.effectiveAnimations && !effects.batterySaverMode
-    val phaseRad = if (shouldAnimate) {
-        val infiniteTransition = rememberInfiniteTransition(label = "google_edge_halo_agsl")
-        val baseCycle = if (isFull) 11000f else 16500f
-        val playingFactor = if (isPlaying) 0.86f else 1.18f
-        val cycleMs = ((baseCycle * playingFactor) / effects.transitionSpeed.coerceIn(0.6f, 1.5f))
-            .toInt().coerceIn(7000, 22000)
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = cycleMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "edge_halo_phase"
-        ).value
-    } else {
-        0.42f
-    }
-
-    val smoothAudioPulse by animateFloatAsState(
-        targetValue = if (isPlaying) audioEnergy.coerceIn(0f, 1f) else 0f,
-        animationSpec = tween(durationMillis = 120),
-        label = "edge_audio_pulse"
-    )
-
-    val modeGain = when (glassMode) {
-        LiquidGlassMode.FULL -> 0.96f
-        LiquidGlassMode.BALANCED -> 0.64f
-        LiquidGlassMode.LIGHT -> 0.30f
-        LiquidGlassMode.OFF -> 0f
-    }
-    val audioBoost = if (isFull) smoothAudioPulse * 0.22f else 0f
-    val intensity = ((modeGain + audioBoost) * (if (palette.isDark) 1.0f else 0.68f) * activeVisibility).coerceIn(0f, 1.15f)
-
-    val haloShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(LiquidGlassShaderSupport.AMBIENT_EDGE_HALO_AGSL) }.getOrNull()
-        } else null
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .drawWithCache {
-                val w = size.width.coerceAtLeast(1f)
-                val h = size.height.coerceAtLeast(1f)
-                val rPx = cornerRadius.toPx().coerceAtLeast(8f)
-                val reachPx = if (isFull) 110.dp.toPx() else if (isLight) 42.dp.toPx() else 74.dp.toPx()
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && haloShader != null) {
-                    val brush = ShaderBrush(haloShader)
-                    onDrawWithContent {
-                        drawContent()
-                        haloShader.setFloatUniform("uSize", w, h)
-                        haloShader.setFloatUniform("uRadius", rPx)
-                        haloShader.setFloatUniform("uReach", reachPx)
-                        haloShader.setFloatUniform("uPhase", phaseRad)
-                        haloShader.setFloatUniform("uIntensity", intensity)
-                        haloShader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
-                        haloShader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
-                        haloShader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
-                        haloShader.setFloatUniform("uC3", c3.red, c3.green, c3.blue)
-                        drawRect(brush = brush)
-                    }
-                } else {
-                    // Pre-API 33 fallback: 6 wide ultra-soft radial gradient light pools hugging screen edges
-                    onDrawWithContent {
-                        drawContent()
-                        val cloudR = minOf(w, h) * (if (isLight) 0.34f else 0.48f)
-                        val baseAlpha = 0.22f * intensity
-                        val clouds = listOf(
-                            Triple(c0, Offset(w * (0.18f + 0.16f * cos(phaseRad)), h * (0.03f + 0.04f * sin(phaseRad))), 1.0f),
-                            Triple(c1, Offset(w * (0.86f + 0.10f * sin(phaseRad)), h * (0.14f + 0.16f * cos(phaseRad))), 0.92f),
-                            Triple(c2, Offset(w * (0.94f - 0.06f * cos(phaseRad)), h * (0.68f + 0.14f * sin(phaseRad))), 0.88f),
-                            Triple(c3, Offset(w * (0.68f - 0.18f * cos(phaseRad)), h * (0.98f - 0.03f * sin(phaseRad))), 0.95f),
-                            Triple(c0, Offset(w * (0.14f + 0.10f * sin(phaseRad)), h * (0.86f - 0.14f * cos(phaseRad))), 0.86f),
-                            Triple(c1, Offset(w * (0.02f + 0.04f * cos(phaseRad)), h * (0.42f + 0.16f * sin(phaseRad))), 0.80f)
-                        )
-                        clouds.forEach { (col, center, mul) ->
-                            val a = (baseAlpha * mul).coerceIn(0f, 0.34f)
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to col.copy(alpha = a),
-                                        0.38f to col.copy(alpha = a * 0.46f),
-                                        0.72f to col.copy(alpha = a * 0.12f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    center = center,
-                                    radius = cloudR
-                                ),
-                                center = center,
-                                radius = cloudR
-                            )
-                        }
-                    }
-                }
-            }
-    )
-}
-
 @Composable
 fun LumaBackdrop(
     customBackgroundPath: String? = null,
@@ -1062,72 +893,6 @@ private fun AnimatedGifBackground(
  *   blur in FULL mode for authentic iOS-inspired optical depth.
  */
 private object LiquidGlassShaderSupport {
-    /**
-     * Full-screen organic ambient RGB edge glow shader (API 33+).
-     * Produces irregular diffused light lobes around all four edges & corners with smooth
-     * exponential decay and continuous 4-color Google harmonic blending — never rigid stripes.
-     */
-    const val AMBIENT_EDGE_HALO_AGSL = """
-        uniform float2 uSize;
-        uniform float uRadius;
-        uniform float uReach;
-        uniform float uPhase;
-        uniform float uIntensity;
-        uniform float3 uC0;
-        uniform float3 uC1;
-        uniform float3 uC2;
-        uniform float3 uC3;
-
-        float sdRoundBox(float2 p, float2 b, float r) {
-            float2 q = abs(p) - b + float2(r);
-            return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
-        }
-
-        half4 main(float2 fragCoord) {
-            float2 halfSize = max(uSize * 0.5, float2(1.0));
-            float2 p = fragCoord - halfSize;
-            float r = clamp(uRadius, 4.0, min(halfSize.x, halfSize.y) * 0.45);
-            float dist = sdRoundBox(p, halfSize, r);
-            // Inside distance from screen edge (>= 0)
-            float edgeDepth = max(-dist, 0.0);
-
-            // Angular coordinate for organic flowing lobes & continuous color mixing
-            float ang = atan(p.y / max(halfSize.y, 1.0), p.x / max(halfSize.x, 1.0));
-
-            // Multi-harmonic organic wave modulation so light pools irregularly along sides & corners
-            float lobeA = 0.5 + 0.5 * sin(ang * 2.0 + uPhase * 1.0);
-            float lobeB = 0.5 + 0.5 * sin(ang * 3.0 - uPhase * 1.0 + 1.15);
-            float lobeC = 0.5 + 0.5 * cos(ang * 5.0 + uPhase * 1.0 - 0.7);
-            float organicReach = uReach * (0.48 + 0.44 * lobeA + 0.28 * lobeB + 0.16 * lobeC);
-
-            // Smooth exponential falloff fading naturally toward interior — zero hard border line
-            float normDepth = edgeDepth / max(organicReach, 1.0);
-            float ambientField = exp(-normDepth * 2.55);
-            float innerBloom = exp(-normDepth * 5.2) * (0.45 + 0.55 * lobeB);
-
-            // Seamless 4-tone harmonic blend (Google blue, red, yellow, green) flowing around perimeter
-            float s0 = 0.5 + 0.5 * cos(ang - uPhase);
-            float s1 = 0.5 + 0.5 * cos(ang - uPhase - 1.5707963);
-            float s2 = 0.5 + 0.5 * cos(ang - uPhase - 3.1415926);
-            float s3 = 0.5 + 0.5 * cos(ang - uPhase - 4.7123890);
-
-            float w0 = pow(max(s0, 0.0), 1.7);
-            float w1 = pow(max(s1, 0.0), 1.7);
-            float w2 = pow(max(s2, 0.0), 1.7);
-            float w3 = pow(max(s3, 0.0), 1.7);
-            float wSum = max(w0 + w1 + w2 + w3, 0.001);
-            float3 col = (uC0 * w0 + uC1 * w1 + uC2 * w2 + uC3 * w3) / wSum;
-
-            // Gentle highlight crest near the outermost millimeter without forming a rigid stroke
-            float softAlpha = (ambientField * 0.24 + innerBloom * 0.22) * uIntensity;
-            softAlpha = clamp(softAlpha, 0.0, 0.48);
-
-            // Slight luminous core shift toward white at peak intensity
-            float3 finalCol = mix(col, float3(1.0), innerBloom * 0.24);
-            return half4(half3(clamp(finalCol * softAlpha, float3(0.0), float3(1.0))), half(softAlpha));
-        }
-    """
-
     /**
      * Integrated per-card optical glow shader (API 33+).
      * Renders diffused light strictly inside each card's real rounded silhouette with zero rectangular frame.
@@ -1800,15 +1565,15 @@ fun MiniPlayerBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
             .lumaRgbGlowBorder(
                 enabled = true,
-                cornerRadius = 24.dp,
-                borderWidth = 2.dp,
-                glowSpread = 14.dp,
+                cornerRadius = 20.dp,
+                borderWidth = 1.4.dp,
+                glowSpread = 12.dp,
                 dynamicPalette = dynamicPalette,
                 animate = playbackState.isPlaying,
-                alphaMultiplier = if (playbackState.isPlaying) 1.08f else 0.68f
+                alphaMultiplier = if (playbackState.isPlaying) 0.90f else 0.45f
             )
     ) {
         LiquidGlassCard(
@@ -1848,7 +1613,7 @@ fun MiniPlayerBar(
                         }
                     )
                 },
-            cornerRadius = 24.dp,
+            cornerRadius = 20.dp,
             strong = true,
             tier = LumaGlassTier.DOCK,
             useContentBackdrop = true,
@@ -1861,7 +1626,7 @@ fun MiniPlayerBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 13.dp, vertical = 11.dp),
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AnimatedContent(
@@ -1887,28 +1652,28 @@ fun MiniPlayerBar(
                             ArtworkThumbnail(
                                 artUri = artUri,
                                 title = title,
-                                modifier = Modifier.size(48.dp),
-                                cornerRadius = 13.dp,
-                                targetSizeDp = 48.dp
+                                modifier = Modifier.size(44.dp),
+                                cornerRadius = 11.dp,
+                                targetSizeDp = 44.dp
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(11.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = title.ifBlank { "Sin título" },
                                     color = palette.textPrimary,
-                                    fontSize = 14.5.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (playbackState.videoMinimizedToAudio) {
-                                        "${playbackState.currentSubtitle} · Audio en segundo plano"
+                                        "${playbackState.currentSubtitle} · Audio"
                                     } else {
                                         playbackState.currentSubtitle.ifBlank { "Aureo Player" }
                                     },
-                                    color = palette.textSecondary,
-                                    fontSize = 12.sp,
+                                    color = palette.textSecondary.copy(alpha = 0.85f),
+                                    fontSize = 11.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1919,27 +1684,43 @@ fun MiniPlayerBar(
                     if (playbackState.isPlaying) {
                         MiniEqualizerIndicator(
                             isPlaying = true,
-                            accentColor = dynamicPalette?.takeIf { it.hasArtwork }?.secondary ?: palette.accentSecondary,
-                            modifier = Modifier.padding(end = 6.dp)
+                            accentColor = Color(0xFF67D8BC),
+                            modifier = Modifier.padding(end = 10.dp)
                         )
+                    }
+
+                    val ringBrush = remember(playbackState.isPlaying, palette.isDark) {
+                        if (playbackState.isPlaying) {
+                            Brush.sweepGradient(
+                                listOf(
+                                    Color(0xFF67D8BC).copy(alpha = 0.82f),
+                                    Color(0xFFEBD2A0).copy(alpha = 0.78f),
+                                    Color(0xFFFFFFFF).copy(alpha = 0.55f),
+                                    Color(0xFF67D8BC).copy(alpha = 0.82f)
+                                )
+                            )
+                        } else {
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.65f),
+                                    Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.35f)
+                                )
+                            )
+                        }
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(19.dp))
                             .background(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        (dynamicPalette?.takeIf { it.hasArtwork }?.secondary ?: Color(0xFF66ECFF)).copy(alpha = 0.34f),
-                                        (dynamicPalette?.takeIf { it.hasArtwork }?.primary ?: Color(0xFF4B89FF)).copy(alpha = 0.28f)
-                                    )
-                                )
+                                if (palette.isDark) Color.White.copy(alpha = 0.10f)
+                                else Color.White.copy(alpha = 0.70f)
                             )
                             .border(
                                 width = 1.dp,
-                                color = Color.White.copy(alpha = if (playbackState.isPlaying) 0.55f else 0.30f),
-                                shape = RoundedCornerShape(20.dp)
+                                brush = ringBrush,
+                                shape = RoundedCornerShape(19.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1961,7 +1742,8 @@ fun MiniPlayerBar(
                                 Icon(
                                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (playing) "Pausar" else "Reproducir",
-                                    tint = Color.White
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
@@ -1973,12 +1755,14 @@ fun MiniPlayerBar(
                         onClick = {
                             haptics.tick()
                             onNext()
-                        }
+                        },
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = "Siguiente",
-                            tint = palette.textSecondary
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -1986,8 +1770,8 @@ fun MiniPlayerBar(
                 MiniPlayerProgressTrack(
                     progressFlow = progressFlow,
                     fallbackDurationMs = playbackState.durationMs,
-                    accentStart = dynamicPalette?.takeIf { it.hasArtwork }?.secondary ?: Color(0xFF66ECFF),
-                    accentEnd = dynamicPalette?.takeIf { it.hasArtwork }?.primary ?: palette.accentPrimary
+                    accentStart = dynamicPalette?.takeIf { it.hasArtwork }?.secondary ?: Color(0xFF67D8BC),
+                    accentEnd = dynamicPalette?.takeIf { it.hasArtwork }?.primary ?: Color(0xFFEBD2A0)
                 )
             }
         }
@@ -1998,8 +1782,8 @@ fun MiniPlayerBar(
 private fun MiniPlayerProgressTrack(
     progressFlow: StateFlow<PlaybackProgress>,
     fallbackDurationMs: Long,
-    accentStart: Color = Color(0xFF66ECFF),
-    accentEnd: Color = Color(0xFF8C6BFF)
+    accentStart: Color = Color(0xFF67D8BC),
+    accentEnd: Color = Color(0xFFEBD2A0)
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -2015,23 +1799,23 @@ private fun MiniPlayerProgressTrack(
         label = "mini_player_progress"
     )
     val progressBrush = remember(accentStart, accentEnd) {
-        Brush.horizontalGradient(listOf(accentStart, accentEnd, Color(0xFFE0F8FF)))
+        Brush.horizontalGradient(listOf(accentStart, accentEnd))
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
-            .padding(bottom = 8.dp)
-            .height(5.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .padding(bottom = 7.dp)
+            .height(2.5.dp)
+            .clip(RoundedCornerShape(2.dp))
             .background(Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.28f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(2.dp))
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0.5f)
                     scaleX = smoothProgressState.value
@@ -2060,12 +1844,13 @@ fun LiquidGlassBottomNav(
     val haptics = rememberLumaHaptics()
     val tabs = BottomNavTab.entries
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val activeTint = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
 
     LiquidGlassCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        cornerRadius = 28.dp,
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        cornerRadius = 24.dp,
         strong = true,
         tier = LumaGlassTier.DOCK,
         useContentBackdrop = true
@@ -2073,7 +1858,7 @@ fun LiquidGlassBottomNav(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             val tabWidth = maxWidth / tabs.size
             val indicatorOffsetState = animateDpAsState(
@@ -2086,30 +1871,25 @@ fun LiquidGlassBottomNav(
                 } else tween(1),
                 label = "nav_indicator_offset"
             )
-            val pillShape = remember { RoundedCornerShape(20.dp) }
-            val pillBrush = remember(palette.accentSecondary, palette.accentPrimary) {
+            val pillShape = remember { RoundedCornerShape(18.dp) }
+            val pillBrush = remember(activeTint, palette.isDark) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        palette.accentSecondary.copy(alpha = 0.28f),
-                        palette.accentPrimary.copy(alpha = 0.18f)
+                        activeTint.copy(alpha = if (palette.isDark) 0.16f else 0.14f),
+                        activeTint.copy(alpha = if (palette.isDark) 0.08f else 0.06f)
                     )
                 )
             }
 
-            // Sliding Liquid Glass selection pill (layout-deferred offset)
+            // Soft active highlight indicator
             Box(
                 modifier = Modifier
                     .offset { IntOffset(indicatorOffsetState.value.roundToPx(), 0) }
                     .width(tabWidth)
-                    .height(50.dp)
-                    .padding(horizontal = 2.dp)
+                    .height(48.dp)
+                    .padding(horizontal = 4.dp)
                     .clip(pillShape)
                     .background(pillBrush)
-                    .border(
-                        width = 1.dp,
-                        color = palette.glassHighlightBorder.copy(alpha = 0.45f),
-                        shape = pillShape
-                    )
             )
 
             Row(
@@ -2119,7 +1899,7 @@ fun LiquidGlassBottomNav(
                 tabs.forEachIndexed { idx, tab ->
                     val selected = idx == selectedIndex
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected && effects.effectiveAnimations) 1.14f else 1f,
+                        targetValue = if (selected && effects.effectiveAnimations) 1.08f else 1f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
                             stiffness = Spring.StiffnessMedium
@@ -2129,8 +1909,8 @@ fun LiquidGlassBottomNav(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .height(48.dp)
+                            .clip(pillShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -2144,7 +1924,7 @@ fun LiquidGlassBottomNav(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
-                            tint = if (selected) palette.accentSecondary else palette.textMuted,
+                            tint = if (selected) activeTint else palette.textMuted,
                             modifier = Modifier
                                 .size(22.dp)
                                 .graphicsLayer {
@@ -2155,7 +1935,7 @@ fun LiquidGlassBottomNav(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = tab.label,
-                            color = if (selected) palette.textPrimary else palette.textMuted,
+                            color = if (selected) activeTint else palette.textMuted,
                             fontSize = 10.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
