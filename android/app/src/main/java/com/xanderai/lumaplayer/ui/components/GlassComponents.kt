@@ -142,6 +142,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.request.videoFrameMillis
 import coil.size.Scale
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
@@ -530,6 +531,19 @@ fun LumaBackdrop(
                 .build()
         }
     }
+    val customVideoPosterRequest = remember(context, bgFile, resolvedBgType, canPlayAnimatedBg) {
+        if (bgFile != null && resolvedBgType == CustomBackgroundType.VIDEO && !canPlayAnimatedBg) {
+            ImageRequest.Builder(context)
+                .data(bgFile)
+                .videoFrameMillis(500)
+                .crossfade(false)
+                .allowRgb565(true)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        } else {
+            null
+        }
+    }
 
     val bgBlurModifier = if (backgroundBlur > 0.02f && !effects.batterySaverMode) {
         Modifier.blur((backgroundBlur * 30f).dp)
@@ -573,6 +587,16 @@ fun LumaBackdrop(
                                 shouldPlay = true,
                                 brightness = backgroundBrightness,
                                 lifecycleOwner = lifecycleOwner,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(bgBlurModifier)
+                            )
+                        } else if (customVideoPosterRequest != null) {
+                            AsyncImage(
+                                model = customVideoPosterRequest,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                colorFilter = brightnessFilter,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(bgBlurModifier)
@@ -865,8 +889,10 @@ internal fun LoopingMutedVideoBackground(
                 }
             },
             update = { tv ->
-                textureViewRef = tv
-                exoPlayer.setVideoTextureView(tv)
+                if (textureViewRef !== tv) {
+                    textureViewRef = tv
+                    exoPlayer.setVideoTextureView(tv)
+                }
                 applyCenterCropTransform(tv, videoWidth, videoHeight)
             },
             modifier = Modifier.fillMaxSize()
@@ -909,7 +935,9 @@ private fun AnimatedGifBackground(
         if (shouldAnimate) anim?.start() else anim?.stop()
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> if (shouldAnimate) anim?.start()
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> if (shouldAnimate) anim?.start()
+                Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP -> anim?.stop()
                 else -> Unit
             }

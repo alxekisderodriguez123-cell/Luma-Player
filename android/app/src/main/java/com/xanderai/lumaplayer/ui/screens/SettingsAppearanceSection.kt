@@ -15,15 +15,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -41,11 +45,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import com.xanderai.lumaplayer.data.model.AccentPreset
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
+import com.xanderai.lumaplayer.data.model.PresetBackgroundCategory
+import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
@@ -64,6 +71,8 @@ internal fun SettingsAppearanceSection(
     settingsAccent: Color,
     haptics: LumaHapticsController,
     onSetThemeMode: (ThemeMode) -> Unit,
+    onOpenBackgroundGallery: (String?) -> Unit,
+    onResetDefaultBackground: () -> Unit,
     onPickCustomBackgroundClick: () -> Unit,
     onRemoveCustomBackground: () -> Unit,
     onSetBackgroundBlur: (Float) -> Unit,
@@ -96,9 +105,21 @@ internal fun SettingsAppearanceSection(
             onSetThemeMode = onSetThemeMode
         )
 
+        SettingsPresetBackgroundStrip(
+            presetBackgroundId = settings.presetBackgroundId,
+            hasCustomFile = settings.customBackgroundPath?.let { File(it).exists() } == true,
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            settingsAccent = settingsAccent,
+            haptics = haptics,
+            onOpenGallery = onOpenBackgroundGallery,
+            onResetDefault = onResetDefaultBackground
+        )
+
         SettingsCustomBackgroundBlock(
             customBackgroundPath = settings.customBackgroundPath,
             customBackgroundType = settings.customBackgroundType,
+            presetBackgroundId = settings.presetBackgroundId,
             highlightBg = highlightBg,
             bringIntoViewRequester = requesterFor("row_custom_bg"),
             pillContainerBg = pillContainerBg,
@@ -263,11 +284,202 @@ private fun SettingsThemeSelectorRow(
     }
 }
 
+@Composable
+private fun SettingsPresetBackgroundStrip(
+    presetBackgroundId: String,
+    hasCustomFile: Boolean,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onOpenGallery: (String?) -> Unit,
+    onResetDefault: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val context = LocalContext.current
+    val featuredItems = remember {
+        listOfNotNull(
+            PresetBackgrounds.findById(PresetBackgrounds.DEFAULT_ID),
+            PresetBackgrounds.findById("ondas_espectrales"),
+            PresetBackgrounds.findById("seda_cromatica"),
+            PresetBackgrounds.findById("panal_dual")
+        )
+    }
+    val canResetDefault = hasCustomFile || presetBackgroundId != PresetBackgrounds.DEFAULT_ID
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Fondo de pantalla",
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${PresetBackgrounds.staticItems.size} estáticos · ${PresetBackgrounds.animatedItems.size} animados",
+                    color = palette.textMuted,
+                    fontSize = 11.sp
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(pillContainerBg)
+                    .border(1.dp, pillContainerBorder, CircleShape)
+                    .clickable {
+                        haptics.tick()
+                        onOpenGallery(null)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Wallpaper,
+                    contentDescription = null,
+                    tint = settingsAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Galería",
+                    color = settingsAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            featuredItems.forEach { item ->
+                val isSelected = !hasCustomFile && presetBackgroundId == item.id
+                val thumbReq = remember(context, item.thumbnailResId) {
+                    ImageRequest.Builder(context)
+                        .data(item.thumbnailResId)
+                        .allowRgb565(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            haptics.tick()
+                            onOpenGallery(item.id)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.76f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.25f))
+                            .border(
+                                width = if (isSelected) 1.8.dp else 1.dp,
+                                color = if (isSelected) settingsAccent else pillContainerBorder,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                    ) {
+                        AsyncImage(
+                            model = thumbReq,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (item.category == PresetBackgroundCategory.ANIMATED) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .padding(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = settingsAccent,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                        }
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(settingsAccent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF07131C),
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = item.title,
+                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (canResetDefault) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        haptics.tick()
+                        onResetDefault()
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = "Volver a Eclipse Áureo (predeterminado)",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsCustomBackgroundBlock(
     customBackgroundPath: String?,
     customBackgroundType: CustomBackgroundType,
+    presetBackgroundId: String,
     highlightBg: Boolean,
     bringIntoViewRequester: BringIntoViewRequester,
     pillContainerBg: Color,
@@ -279,6 +491,9 @@ private fun SettingsCustomBackgroundBlock(
 ) {
     val palette = LocalLumaPalette.current
     val context = LocalContext.current
+    val activePreset = remember(presetBackgroundId) {
+        PresetBackgrounds.findById(presetBackgroundId) ?: PresetBackgrounds.defaultItem
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,9 +520,14 @@ private fun SettingsCustomBackgroundBlock(
                 bgFile.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov", "m4v") -> CustomBackgroundType.VIDEO
                 else -> CustomBackgroundType.IMAGE
             }
-            val thumbModel = remember(context, bgFile, resolvedBgType) {
+            val thumbModel = remember(context, bgFile, resolvedBgType, activePreset.thumbnailResId) {
                 when {
-                    bgFile == null -> null
+                    bgFile == null -> ImageRequest.Builder(context)
+                        .data(activePreset.thumbnailResId)
+                        .allowRgb565(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build()
                     resolvedBgType == CustomBackgroundType.VIDEO -> ImageRequest.Builder(context)
                         .data(bgFile)
                         .videoFrameMillis(500)
@@ -324,39 +544,41 @@ private fun SettingsCustomBackgroundBlock(
                     .border(1.dp, pillContainerBorder, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (thumbModel != null) {
-                    AsyncImage(
-                        model = thumbModel,
-                        contentDescription = "Fondo actual",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                AsyncImage(
+                    model = thumbModel,
+                    contentDescription = "Fondo actual",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                val badgeText = when {
+                    resolvedBgType == CustomBackgroundType.VIDEO -> "VÍDEO"
+                    resolvedBgType == CustomBackgroundType.GIF -> "GIF"
+                    bgFile == null && activePreset.category == PresetBackgroundCategory.ANIMATED -> "ANIM"
+                    else -> null
+                }
+                if (badgeText != null) {
+                    Text(
+                        text = badgeText,
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 3.dp, vertical = 1.dp)
                     )
-                    if (resolvedBgType == CustomBackgroundType.VIDEO || resolvedBgType == CustomBackgroundType.GIF) {
-                        Text(
-                            text = if (resolvedBgType == CustomBackgroundType.VIDEO) "VÍDEO" else "GIF",
-                            color = Color.White,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(2.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                        )
-                    }
-                } else {
-                    Icon(Icons.Rounded.Image, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(22.dp))
                 }
             }
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when (resolvedBgType) {
-                        CustomBackgroundType.IMAGE -> "Imagen activa"
+                        CustomBackgroundType.IMAGE -> "Imagen propia activa"
                         CustomBackgroundType.GIF -> "GIF animado activo"
-                        CustomBackgroundType.VIDEO -> "Vídeo en bucle activo"
-                        CustomBackgroundType.NONE -> "Fondo predeterminado"
+                        CustomBackgroundType.VIDEO -> "Vídeo propio en bucle"
+                        CustomBackgroundType.NONE -> activePreset.title
                     },
                     color = palette.textPrimary,
                     fontSize = 13.5.sp,
@@ -365,7 +587,12 @@ private fun SettingsCustomBackgroundBlock(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Imagen, GIF o vídeo (máx. 15 MB)",
+                    text = if (bgFile == null) {
+                        if (activePreset.isDefault) "Predeterminado · Imagen, GIF o vídeo propio"
+                        else "${activePreset.category.label} · Imagen, GIF o vídeo propio"
+                    } else {
+                        "Imagen, GIF o vídeo (máx. 15 MB)"
+                    },
                     color = palette.textMuted,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -411,7 +638,7 @@ private fun SettingsCustomBackgroundBlock(
                 ) {
                     Icon(
                         Icons.Rounded.DeleteOutline,
-                        contentDescription = "Eliminar fondo",
+                        contentDescription = "Quitar fondo propio",
                         tint = palette.danger,
                         modifier = Modifier.size(20.dp)
                     )

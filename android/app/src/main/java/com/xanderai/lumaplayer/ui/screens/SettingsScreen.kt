@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
 import com.xanderai.lumaplayer.data.repository.ScanSummary
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -164,7 +166,10 @@ fun SettingsScreen(
     onOpenQuickActionsCustomizer: () -> Unit = {},
     onOpenTags: () -> Unit = {},
     onOpenSmartPlaylists: () -> Unit = {},
-    onOpenStats: () -> Unit = {}
+    onOpenStats: () -> Unit = {},
+    onSetPresetBackground: (String) -> Unit = {},
+    onResetDefaultBackground: () -> Unit = {},
+    onGalleryVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
     val haptics = rememberLumaHaptics()
@@ -182,8 +187,19 @@ fun SettingsScreen(
     var showUnlinkConfirmDialog by remember { mutableStateOf(false) }
     var selectedBackupForConfirm by remember { mutableStateOf<RemoteBackupSummary?>(null) }
     var showFailedTracksDialog by remember { mutableStateOf(false) }
+    var showBackgroundGallery by remember { mutableStateOf(false) }
+    var galleryInitialPreviewId by remember { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var highlightedTargetKey by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(showBackgroundGallery) {
+        onGalleryVisibilityChanged(showBackgroundGallery)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onGalleryVisibilityChanged(false)
+        }
+    }
 
     val requesters = remember { mutableMapOf<String, BringIntoViewRequester>() }
     val requesterFor: (String) -> BringIntoViewRequester = remember {
@@ -301,6 +317,11 @@ fun SettingsScreen(
             settingsAccent = settingsAccent,
             haptics = haptics,
             onSetThemeMode = onSetThemeMode,
+            onOpenBackgroundGallery = { previewId ->
+                galleryInitialPreviewId = previewId
+                showBackgroundGallery = true
+            },
+            onResetDefaultBackground = onResetDefaultBackground,
             onPickCustomBackgroundClick = {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
@@ -633,6 +654,26 @@ fun SettingsScreen(
         SettingsFailedTracksDialog(
             backupState = backupState,
             onDismiss = { showFailedTracksDialog = false }
+        )
+    }
+
+    if (showBackgroundGallery) {
+        val hasCustomFile = remember(settings.customBackgroundPath) {
+            settings.customBackgroundPath?.let { File(it).exists() } == true
+        }
+        BackgroundGalleryDialog(
+            activePresetId = settings.presetBackgroundId,
+            hasCustomFileBackground = hasCustomFile,
+            backgroundBlur = settings.backgroundBlur,
+            backgroundDim = settings.backgroundDim,
+            backgroundBrightness = settings.backgroundBrightness,
+            initialPreviewId = galleryInitialPreviewId,
+            onApplyPreset = onSetPresetBackground,
+            onResetToDefault = onResetDefaultBackground,
+            onDismiss = {
+                showBackgroundGallery = false
+                galleryInitialPreviewId = null
+            }
         )
     }
 }

@@ -237,6 +237,7 @@ fun LumaNavHost(
     var showBookmarksDialog by remember { mutableStateOf(false) }
     var showHomeLayoutDialog by remember { mutableStateOf(false) }
     var showQuickActionsDialog by remember { mutableStateOf(false) }
+    var isBackgroundGalleryOpen by remember { mutableStateOf(false) }
 
     // Permanent deletion states & launchers
     var pendingDeleteTrack by remember { mutableStateOf<AudioTrack?>(null) }
@@ -693,6 +694,8 @@ fun LumaNavHost(
             LumaBackdrop(
                 customBackgroundPath = settings.customBackgroundPath,
                 customBackgroundType = settings.customBackgroundType,
+                presetBackgroundId = settings.presetBackgroundId,
+                pauseBackgroundAnimation = isBackgroundGalleryOpen,
                 backgroundBlur = settings.backgroundBlur,
                 backgroundDim = settings.backgroundDim,
                 backgroundBrightness = settings.backgroundBrightness,
@@ -1203,6 +1206,20 @@ fun LumaNavHost(
                                     app.artworkCacheManager.clearCustomBackgrounds()
                                     app.preferences.setCustomBackground(null, CustomBackgroundType.NONE)
                                 }
+                            },
+                            onSetPresetBackground = { presetId ->
+                                scope.launch {
+                                    app.preferences.setPresetBackground(presetId)
+                                }
+                            },
+                            onResetDefaultBackground = {
+                                scope.launch {
+                                    app.artworkCacheManager.clearCustomBackgrounds()
+                                    app.preferences.resetToDefaultBackground()
+                                }
+                            },
+                            onGalleryVisibilityChanged = { visible ->
+                                isBackgroundGalleryOpen = visible
                             },
                             onSetBackgroundBlur = { v -> scope.launch { app.preferences.setBackgroundBlur(v) } },
                             onSetBackgroundDim = { v -> scope.launch { app.preferences.setBackgroundDim(v) } },

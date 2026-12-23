@@ -72,7 +72,7 @@ internal fun buildSettingsSearchIndex(
     onOpenVisualizerDialog: () -> Unit
 ): List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry("theme", "Apariencia", "Tema", "Claro, oscuro o automático", "tema claro oscuro auto modo", "sec_appearance"))
-    add(SettingsSearchEntry("custom_bg", "Apariencia", "Fondo personalizado o animado", "Imagen, GIF animado o vídeo en bucle", "fondo personalizado imagen gif video movimiento dinamico galeria", "row_custom_bg"))
+    add(SettingsSearchEntry("custom_bg", "Apariencia", "Fondos y galería animada", "Estáticos, animados en bucle o archivo propio", "fondo personalizado predeterminado imagen gif video movimiento dinamico galeria estaticos animados eclipse", "row_custom_bg"))
     add(SettingsSearchEntry("bg_blur", "Apariencia", "Desenfoque y brillo de fondo", "Desenfoque, oscurecimiento, brillo y opacidad cristal", "blur desenfoque opacidad brillo oscurecimiento liquid glass", "sec_appearance"))
     add(SettingsSearchEntry("accent", "Apariencia", "Acento de color", "Paleta de colores del reproductor", "color acento rgb tema paleta", "sec_appearance"))
     add(SettingsSearchEntry("restore_appearance", "Apariencia", "Restaurar apariencia", "Volver al aspecto predeterminado", "restaurar reset apariencia", "sec_appearance"))
