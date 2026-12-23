@@ -346,7 +346,8 @@ fun LumaPlayerTheme(
         accent = settings.accentPreset,
         cardTransparency = settings.cardTransparency,
         glassBlurLevel = effects.effectiveBlurLevel,
-        hasCustomBackground = !settings.customBackgroundPath.isNullOrBlank(),
+        hasCustomBackground = !settings.customBackgroundPath.isNullOrBlank() ||
+            settings.presetBackgroundId.isNotBlank(),
         animationsEnabled = effects.effectiveAnimations,
         lightingEffectsEnabled = effects.effectiveLighting
     )

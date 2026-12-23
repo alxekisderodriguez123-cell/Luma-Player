@@ -175,6 +175,7 @@ object ConfigurationProfileStore {
         // so switching profiles never unexpectedly breaks or deletes their background media.
         settingsObj.remove("customBackgroundPath")
         settingsObj.remove("customBackgroundType")
+        settingsObj.remove("presetBackgroundId")
         preferences.importPreferencesFromJson(
             settingsObj = settingsObj,
             eqObj = eqObj,

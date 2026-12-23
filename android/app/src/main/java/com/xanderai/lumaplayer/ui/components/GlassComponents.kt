@@ -149,6 +149,7 @@ import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
+import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.playback.AudioVisualizerFrame
 import com.xanderai.lumaplayer.ui.theme.LocalLumaBackdropLayer
@@ -361,6 +362,8 @@ fun Modifier.lumaRgbGlowBorder(
 fun LumaBackdrop(
     customBackgroundPath: String? = null,
     customBackgroundType: CustomBackgroundType = CustomBackgroundType.NONE,
+    presetBackgroundId: String = PresetBackgrounds.DEFAULT_ID,
+    pauseBackgroundAnimation: Boolean = false,
     backgroundBlur: Float = 0.35f,
     backgroundDim: Float = 0.42f,
     backgroundBrightness: Float = 1.0f,
@@ -500,6 +503,34 @@ fun LumaBackdrop(
         }
     }
 
+    val activePreset = remember(bgFile, presetBackgroundId) {
+        if (bgFile == null) {
+            PresetBackgrounds.findById(presetBackgroundId) ?: PresetBackgrounds.defaultItem
+        } else {
+            null
+        }
+    }
+    val canPlayAnimatedBg = effects.effectiveAnimations &&
+        !effects.batterySaverMode &&
+        !isOffGlass &&
+        !pauseBackgroundAnimation
+    val presetImageRequest = remember(context, activePreset, canPlayAnimatedBg, effects.effectiveAnimations) {
+        val drawableId = when {
+            activePreset == null -> null
+            activePreset.mediaType == CustomBackgroundType.IMAGE -> activePreset.imageResId
+            activePreset.mediaType == CustomBackgroundType.VIDEO && !canPlayAnimatedBg -> activePreset.thumbnailResId
+            else -> null
+        }
+        drawableId?.let { resId ->
+            ImageRequest.Builder(context)
+                .data(resId)
+                .crossfade(effects.effectiveAnimations)
+                .allowRgb565(true)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        }
+    }
+
     val bgBlurModifier = if (backgroundBlur > 0.02f && !effects.batterySaverMode) {
         Modifier.blur((backgroundBlur * 30f).dp)
     } else Modifier
@@ -536,21 +567,23 @@ fun LumaBackdrop(
             if (bgFile != null) {
                 when (resolvedBgType) {
                     CustomBackgroundType.VIDEO -> {
-                        LoopingMutedVideoBackground(
-                            videoFile = bgFile,
-                            shouldPlay = effects.effectiveAnimations && !effects.batterySaverMode,
-                            brightness = backgroundBrightness,
-                            lifecycleOwner = lifecycleOwner,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(bgBlurModifier)
-                        )
+                        if (canPlayAnimatedBg) {
+                            LoopingMutedVideoBackground(
+                                videoUri = Uri.fromFile(bgFile),
+                                shouldPlay = true,
+                                brightness = backgroundBrightness,
+                                lifecycleOwner = lifecycleOwner,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(bgBlurModifier)
+                            )
+                        }
                     }
                     CustomBackgroundType.GIF -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             AnimatedGifBackground(
                                 gifFile = bgFile,
-                                shouldAnimate = effects.effectiveAnimations && !effects.batterySaverMode,
+                                shouldAnimate = canPlayAnimatedBg,
                                 brightness = backgroundBrightness,
                                 lifecycleOwner = lifecycleOwner,
                                 modifier = Modifier
@@ -582,6 +615,40 @@ fun LumaBackdrop(
                             )
                         }
                     }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(dimColor)
+                )
+            } else if (activePreset != null) {
+                if (activePreset.mediaType == CustomBackgroundType.VIDEO &&
+                    activePreset.videoResId != null &&
+                    canPlayAnimatedBg
+                ) {
+                    val rawUri = remember(context.packageName, activePreset.videoResId) {
+                        PresetBackgrounds.buildRawResourceUri(context.packageName, activePreset.videoResId)
+                    }
+                    LoopingMutedVideoBackground(
+                        videoUri = rawUri,
+                        shouldPlay = true,
+                        brightness = backgroundBrightness,
+                        lifecycleOwner = lifecycleOwner,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(bgBlurModifier)
+                    )
+                } else if (presetImageRequest != null) {
+                    AsyncImage(
+                        model = presetImageRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = brightnessFilter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(bgBlurModifier)
+                    )
                 }
 
                 Box(
@@ -692,19 +759,20 @@ fun LumaBackdrop(
 }
 
 @Composable
-private fun LoopingMutedVideoBackground(
-    videoFile: File,
+internal fun LoopingMutedVideoBackground(
+    videoUri: Uri,
     shouldPlay: Boolean,
     brightness: Float,
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var videoWidth by remember(videoFile.absolutePath) { mutableStateOf(0) }
-    var videoHeight by remember(videoFile.absolutePath) { mutableStateOf(0) }
+    val uriKey = remember(videoUri) { videoUri.toString() }
+    var videoWidth by remember(uriKey) { mutableStateOf(0) }
+    var videoHeight by remember(uriKey) { mutableStateOf(0) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
 
-    val exoPlayer = remember(videoFile.absolutePath) {
+    val exoPlayer = remember(uriKey) {
         val noFocusAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -713,7 +781,7 @@ private fun LoopingMutedVideoBackground(
             setAudioAttributes(noFocusAttributes, false)
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ALL
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(videoFile)))
+            setMediaItem(MediaItem.fromUri(videoUri))
             prepare()
             playWhenReady = shouldPlay
         }
@@ -764,10 +832,12 @@ private fun LoopingMutedVideoBackground(
     DisposableEffect(lifecycleOwner, exoPlayer, shouldPlay) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> {
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> {
                     exoPlayer.playWhenReady = shouldPlay
                     if (shouldPlay) exoPlayer.play()
                 }
+                Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP -> {
                     exoPlayer.pause()
                 }

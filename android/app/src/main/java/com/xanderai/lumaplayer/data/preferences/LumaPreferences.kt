@@ -23,6 +23,7 @@ import com.xanderai.lumaplayer.data.model.HomeSectionId
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
+import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.data.model.QueueBehavior
 import com.xanderai.lumaplayer.data.model.QuickActionId
 import com.xanderai.lumaplayer.data.model.RepeatMode
@@ -47,6 +48,7 @@ data class AppSettings(
     val accentPreset: AccentPreset = AccentPreset.SKY_BLUE,
     val customBackgroundPath: String? = null,
     val customBackgroundType: CustomBackgroundType = CustomBackgroundType.NONE,
+    val presetBackgroundId: String = PresetBackgrounds.DEFAULT_ID,
     val backgroundBlur: Float = 0.35f,       // 0f..1f -> up to 36.dp
     val backgroundDim: Float = 0.42f,        // 0f..0.85f
     val backgroundBrightness: Float = 1.0f,  // 0.4f..1.35f
@@ -138,6 +140,7 @@ class LumaPreferences(private val context: Context) {
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val CUSTOM_BG_PATH = stringPreferencesKey("custom_bg_path")
         val CUSTOM_BG_TYPE = stringPreferencesKey("custom_bg_type")
+        val PRESET_BG_ID = stringPreferencesKey("preset_bg_id")
         val BG_BLUR = floatPreferencesKey("bg_blur")
         val BG_DIM = floatPreferencesKey("bg_dim")
         val BG_BRIGHTNESS = floatPreferencesKey("bg_brightness")
@@ -247,6 +250,9 @@ class LumaPreferences(private val context: Context) {
                         ?: inferBackgroundTypeFromPath(bgPath)
                 }
             },
+            presetBackgroundId = prefs[Keys.PRESET_BG_ID]
+                ?.takeIf { PresetBackgrounds.findById(it) != null }
+                ?: PresetBackgrounds.DEFAULT_ID,
             backgroundBlur = prefs[Keys.BG_BLUR] ?: 0.35f,
             backgroundDim = prefs[Keys.BG_DIM] ?: 0.42f,
             backgroundBrightness = prefs[Keys.BG_BRIGHTNESS] ?: 1.0f,
@@ -408,6 +414,23 @@ class LumaPreferences(private val context: Context) {
                 it[Keys.CUSTOM_BG_PATH] = path
                 it[Keys.CUSTOM_BG_TYPE] = type.name
             }
+        }
+    }
+
+    suspend fun setPresetBackground(presetId: String) {
+        val validId = PresetBackgrounds.findById(presetId)?.id ?: PresetBackgrounds.DEFAULT_ID
+        context.dataStore.edit {
+            it[Keys.PRESET_BG_ID] = validId
+            it.remove(Keys.CUSTOM_BG_PATH)
+            it.remove(Keys.CUSTOM_BG_TYPE)
+        }
+    }
+
+    suspend fun resetToDefaultBackground() {
+        context.dataStore.edit {
+            it[Keys.PRESET_BG_ID] = PresetBackgrounds.DEFAULT_ID
+            it.remove(Keys.CUSTOM_BG_PATH)
+            it.remove(Keys.CUSTOM_BG_TYPE)
         }
     }
 
@@ -598,6 +621,7 @@ class LumaPreferences(private val context: Context) {
             it[Keys.ACCENT_PRESET] = AccentPreset.SKY_BLUE.id
             it.remove(Keys.CUSTOM_BG_PATH)
             it.remove(Keys.CUSTOM_BG_TYPE)
+            it[Keys.PRESET_BG_ID] = PresetBackgrounds.DEFAULT_ID
             it[Keys.BG_BLUR] = 0.35f
             it[Keys.BG_DIM] = 0.42f
             it[Keys.BG_BRIGHTNESS] = 1.0f
@@ -871,6 +895,7 @@ class LumaPreferences(private val context: Context) {
             put("autoScanOnStart", s.autoScanOnStart)
             put("youtubeFallbackSearchMode", s.youtubeFallbackSearchMode.name)
             put("customBackgroundType", s.customBackgroundType.name)
+            put("presetBackgroundId", s.presetBackgroundId)
             put("shuffleMode", s.shuffleMode.name)
             put("shuffleAvoidRecent", s.shuffleAvoidRecent)
             put("shuffleReduceSameArtist", s.shuffleReduceSameArtist)
@@ -1004,6 +1029,12 @@ class LumaPreferences(private val context: Context) {
                 }.getOrNull()?.takeIf { it != CustomBackgroundType.NONE }
                     ?: inferBackgroundTypeFromPath(restoredBackgroundPath)
                 prefs[Keys.CUSTOM_BG_TYPE] = restoredType.name
+            }
+            if (settingsObj.has("presetBackgroundId")) {
+                val presetId = settingsObj.optString("presetBackgroundId")
+                if (PresetBackgrounds.findById(presetId) != null) {
+                    prefs[Keys.PRESET_BG_ID] = presetId
+                }
             }
 
             if (eqObj.length() > 0) {
