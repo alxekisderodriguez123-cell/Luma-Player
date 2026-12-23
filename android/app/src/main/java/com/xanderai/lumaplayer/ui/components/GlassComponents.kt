@@ -1,9 +1,7 @@
 package com.xanderai.lumaplayer.ui.components
 
 import android.graphics.ImageDecoder
-import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Matrix as AndroidMatrix
-import android.graphics.Paint as AndroidPaint
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader as AndroidShader
@@ -17,11 +15,9 @@ import android.view.View
 import android.widget.ImageView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -47,15 +43,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -82,13 +75,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -99,18 +92,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -128,7 +118,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -150,12 +139,9 @@ import com.xanderai.lumaplayer.R
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
-import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.PresetBackgrounds
-import com.xanderai.lumaplayer.data.model.VisualizerMode
-import com.xanderai.lumaplayer.playback.AudioVisualizerFrame
 import com.xanderai.lumaplayer.ui.theme.LocalLumaBackdropLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaContentLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
@@ -387,28 +373,40 @@ fun LumaBackdrop(
     val isOffGlass = glassMode == LiquidGlassMode.OFF
     val animateBackdrop = effects.effectiveDynamicBg &&
         effects.effectiveAnimations &&
+        !pauseBackgroundAnimation &&
         !isOffGlass &&
         glassMode != LiquidGlassMode.LIGHT
 
-    val transition = rememberInfiniteTransition(label = "luma_waves")
-    val driftState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (animateBackdrop) 1f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isFullGlass) 16000 else 22000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift"
-    )
-    val driftPhaseState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (animateBackdrop && isFullGlass) (2f * PI.toFloat()) else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 26000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "drift_phase"
-    )
+    val driftValue: Float
+    val driftPhaseValue: Float
+    if (animateBackdrop) {
+        val transition = rememberInfiniteTransition(label = "luma_waves")
+        val driftState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isFullGlass) 16000 else 22000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift"
+        )
+        val driftPhaseState = if (isFullGlass) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = (2f * PI.toFloat()),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 26000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "drift_phase"
+            )
+        } else null
+        driftValue = driftState.value
+        driftPhaseValue = driftPhaseState?.value ?: 0f
+    } else {
+        driftValue = 0f
+        driftPhaseValue = 0f
+    }
 
     val poolAlphaA = if (palette.isDark) 0.46f else 0.32f
     val poolAlphaB = if (palette.isDark) 0.40f else 0.28f
@@ -560,7 +558,9 @@ fun LumaBackdrop(
         }
     }
 
-    val shouldRecordBackdrop = effects.effectiveBlurLevel > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val shouldRecordBackdrop = effects.effectiveBlurLevel > 0f &&
+        !pauseBackgroundAnimation &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(modifier = modifier.fillMaxSize()) {
         // Layer 0: Recorded live backdrop (image/GIF/video + animated color orbs) used for real card blur refraction
@@ -687,8 +687,8 @@ fun LumaBackdrop(
 
             if (effects.effectiveDynamicBg && !isOffGlass) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val drift = driftState.value
-                    val phase = driftPhaseState.value
+                    val drift = driftValue
+                    val phase = driftPhaseValue
                     val orbA = animatedOrbAState.value
                     val orbB = animatedOrbBState.value
                     val orbC = animatedOrbCState.value
@@ -829,6 +829,8 @@ internal fun LoopingMutedVideoBackground(
         tv.setTransform(matrix)
     }
 
+    val latestShouldPlay by rememberUpdatedState(shouldPlay)
+
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -842,6 +844,10 @@ internal fun LoopingMutedVideoBackground(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            runCatching {
+                exoPlayer.pause()
+                exoPlayer.stop()
+            }
             exoPlayer.clearVideoTextureView(textureViewRef)
             exoPlayer.release()
         }
@@ -856,16 +862,18 @@ internal fun LoopingMutedVideoBackground(
         }
     }
 
-    DisposableEffect(lifecycleOwner, exoPlayer, shouldPlay) {
+    DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START,
                 Lifecycle.Event.ON_RESUME -> {
-                    exoPlayer.playWhenReady = shouldPlay
-                    if (shouldPlay) exoPlayer.play()
+                    val play = latestShouldPlay
+                    exoPlayer.playWhenReady = play
+                    if (play) exoPlayer.play()
                 }
                 Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP -> {
+                    exoPlayer.playWhenReady = false
                     exoPlayer.pause()
                 }
                 else -> Unit
@@ -1158,6 +1166,24 @@ private object LiquidGlassShaderSupport {
         }
     """
 
+    private data class EffectKey(
+        val blurPxInt: Int,
+        val widthBucket: Int,
+        val heightBucket: Int,
+        val radiusInt: Int,
+        val enableRefraction: Boolean,
+        val shiftBucket: Int
+    )
+
+    private val effectCache = object : LinkedHashMap<EffectKey, androidx.compose.ui.graphics.RenderEffect>(24, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<EffectKey, androidx.compose.ui.graphics.RenderEffect>?
+        ): Boolean = size > 32
+    }
+
+    @Volatile
+    private var compiledRefractionShader: RuntimeShader? = null
+
     fun buildComposeRenderEffect(
         blurPx: Float,
         widthPx: Float,
@@ -1167,28 +1193,40 @@ private object LiquidGlassShaderSupport {
         specularShift: Float = 0.42f
     ): androidx.compose.ui.graphics.RenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || blurPx < 0.75f) return null
-        return runCatching {
-            val blurEffect = AndroidRenderEffect.createBlurEffect(
-                blurPx,
-                blurPx,
-                AndroidShader.TileMode.MIRROR
-            )
-            if (enableRefraction &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                widthPx > 4f && heightPx > 4f
-            ) {
-                val shader = RuntimeShader(REFRACTION_AGSL).apply {
-                    setFloatUniform("uSize", widthPx, heightPx)
-                    setFloatUniform("uRadius", radiusPx.coerceAtLeast(1f))
-                    setFloatUniform("uStrength", (radiusPx * 0.22f).coerceIn(3.0f, 13.0f))
-                    setFloatUniform("uSpecularShift", specularShift)
+        val useRefraction = enableRefraction &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            widthPx > 4f && heightPx > 4f
+        val qBlur = blurPx.toInt().coerceAtLeast(1)
+        val qW = if (useRefraction) ((widthPx.toInt() + 2) / 4) * 4 else 0
+        val qH = if (useRefraction) ((heightPx.toInt() + 2) / 4) * 4 else 0
+        val qR = if (useRefraction) radiusPx.toInt().coerceAtLeast(1) else 0
+        val qShift = if (useRefraction) (specularShift * 100f).toInt() else 0
+        val key = EffectKey(qBlur, qW, qH, qR, useRefraction, qShift)
+        return synchronized(effectCache) {
+            effectCache[key]?.let { return@synchronized it }
+            val created = runCatching {
+                val blurEffect = AndroidRenderEffect.createBlurEffect(
+                    qBlur.toFloat(),
+                    qBlur.toFloat(),
+                    AndroidShader.TileMode.MIRROR
+                )
+                if (useRefraction) {
+                    val shader = compiledRefractionShader ?: RuntimeShader(REFRACTION_AGSL).also {
+                        compiledRefractionShader = it
+                    }
+                    shader.setFloatUniform("uSize", qW.toFloat().coerceAtLeast(4f), qH.toFloat().coerceAtLeast(4f))
+                    shader.setFloatUniform("uRadius", qR.toFloat().coerceAtLeast(1f))
+                    shader.setFloatUniform("uStrength", (qR * 0.22f).coerceIn(3.0f, 13.0f))
+                    shader.setFloatUniform("uSpecularShift", specularShift)
+                    val refractEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+                    AndroidRenderEffect.createChainEffect(refractEffect, blurEffect).asComposeRenderEffect()
+                } else {
+                    blurEffect.asComposeRenderEffect()
                 }
-                val refractEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
-                AndroidRenderEffect.createChainEffect(refractEffect, blurEffect).asComposeRenderEffect()
-            } else {
-                blurEffect.asComposeRenderEffect()
-            }
-        }.getOrNull()
+            }.getOrNull() ?: return@synchronized null
+            effectCache[key] = created
+            created
+        }
     }
 }
 
@@ -1366,14 +1404,17 @@ fun LiquidGlassCard(
 
     val blurPx = with(density) { blurDp.dp.toPx() }
     val radiusPx = with(density) { cornerRadius.toPx() }
-    val glassRenderEffect = remember(canRealBlur, blurPx, boxWidthPx, boxHeightPx, radiusPx, isFull) {
+    val qBlurPx = blurPx.toInt().toFloat()
+    val qWidthPx = if (isFull) (((boxWidthPx.toInt() + 2) / 4) * 4).toFloat() else 0f
+    val qHeightPx = if (isFull) (((boxHeightPx.toInt() + 2) / 4) * 4).toFloat() else 0f
+    val glassRenderEffect = remember(canRealBlur, qBlurPx, qWidthPx, qHeightPx, radiusPx.toInt(), isFull) {
         if (!canRealBlur) {
             null
         } else {
             LiquidGlassShaderSupport.buildComposeRenderEffect(
-                blurPx = blurPx,
-                widthPx = boxWidthPx,
-                heightPx = boxHeightPx,
+                blurPx = qBlurPx,
+                widthPx = qWidthPx,
+                heightPx = qHeightPx,
                 radiusPx = radiusPx,
                 enableRefraction = isFull
             )
@@ -1395,12 +1436,16 @@ fun LiquidGlassCard(
                 if (canRealBlur) {
                     Modifier.onGloballyPositioned { coords ->
                         val p = coords.positionInRoot()
-                        if (rootPosX != p.x) rootPosX = p.x
-                        if (rootPosY != p.y) rootPosY = p.y
-                        val w = coords.size.width.toFloat()
-                        val h = coords.size.height.toFloat()
-                        if (boxWidthPx != w) boxWidthPx = w
-                        if (boxHeightPx != h) boxHeightPx = h
+                        val px = p.x.toInt().toFloat()
+                        val py = p.y.toInt().toFloat()
+                        if (rootPosX != px) rootPosX = px
+                        if (rootPosY != py) rootPosY = py
+                        if (isFull) {
+                            val w = coords.size.width.toFloat()
+                            val h = coords.size.height.toFloat()
+                            if (abs(boxWidthPx - w) >= 4f) boxWidthPx = w
+                            if (abs(boxHeightPx - h) >= 4f) boxHeightPx = h
+                        }
                     }
                 } else Modifier
             )
@@ -1453,60 +1498,66 @@ fun LiquidGlassCard(
             }
         }
 
-        // Layer 1 & 2 (Middle): Polished reflective surface veil + curved diagonal mirror sheen + soft ambient edge light
+        // Layer 1 & 2 (Middle): Cached reflective surface veil + curved diagonal mirror sheen + soft ambient edge light
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .drawBehind {
-                    drawRect(brush = bgBrush)
-                    if (specularBrush != null) {
-                        drawRect(brush = specularBrush)
-                    }
-                    // Reflective diagonal mirror highlight curving softly across polished glass (non-rectangular)
-                    if (!isOff && effects.effectiveLighting) {
-                        val sheenR = maxOf(size.width, size.height) * 0.85f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.White.copy(alpha = if (isFull) (if (palette.isDark) 0.14f else 0.34f) else 0.08f),
-                                    0.45f to Color.White.copy(alpha = if (isFull) (if (palette.isDark) 0.045f else 0.12f) else 0.02f),
-                                    1.0f to Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.22f, size.height * 0.08f),
-                                radius = sheenR
+                .drawWithCache {
+                    val drawLighting = !isOff && effects.effectiveLighting
+                    val sheenCenter = Offset(size.width * 0.22f, size.height * 0.08f)
+                    val sheenR = (maxOf(size.width, size.height) * 0.85f).coerceAtLeast(1f)
+                    val sheenBrush = if (drawLighting) {
+                        Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.White.copy(alpha = if (isFull) (if (palette.isDark) 0.14f else 0.34f) else 0.08f),
+                                0.45f to Color.White.copy(alpha = if (isFull) (if (palette.isDark) 0.045f else 0.12f) else 0.02f),
+                                1.0f to Color.Transparent
                             ),
-                            center = Offset(size.width * 0.22f, size.height * 0.08f),
+                            center = sheenCenter,
                             radius = sheenR
                         )
-                        // Subtle reflected chromatic counter-pool from lower-right edge
-                        val counterR = maxOf(size.width, size.height) * 0.65f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colorStops = arrayOf(
-                                    0.0f to bounceAccent.copy(alpha = if (isFull) (if (palette.isDark) 0.12f else 0.16f) else 0.05f),
-                                    0.55f to bounceAccent.copy(alpha = 0.03f),
-                                    1.0f to Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.88f, size.height * 0.96f),
-                                radius = counterR
+                    } else null
+                    val counterCenter = Offset(size.width * 0.88f, size.height * 0.96f)
+                    val counterR = (maxOf(size.width, size.height) * 0.65f).coerceAtLeast(1f)
+                    val counterBrush = if (drawLighting) {
+                        Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to bounceAccent.copy(alpha = if (isFull) (if (palette.isDark) 0.12f else 0.16f) else 0.05f),
+                                0.55f to bounceAccent.copy(alpha = 0.03f),
+                                1.0f to Color.Transparent
                             ),
-                            center = Offset(size.width * 0.88f, size.height * 0.96f),
+                            center = counterCenter,
                             radius = counterR
                         )
-                    }
-                    val pGlow = pressGlowState?.value ?: 0f
-                    if (pGlow > 0.01f) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = (if (palette.isDark) 0.20f else 0.36f) * pGlow),
-                                    bounceAccent.copy(alpha = 0.14f * pGlow),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.5f, size.height * 0.35f),
-                                radius = maxOf(size.width, size.height) * 0.72f
+                    } else null
+                    val pressCenter = Offset(size.width * 0.5f, size.height * 0.35f)
+                    val pressR = (maxOf(size.width, size.height) * 0.72f).coerceAtLeast(1f)
+
+                    onDrawBehind {
+                        drawRect(brush = bgBrush)
+                        if (specularBrush != null) {
+                            drawRect(brush = specularBrush)
+                        }
+                        if (sheenBrush != null) {
+                            drawCircle(brush = sheenBrush, center = sheenCenter, radius = sheenR)
+                        }
+                        if (counterBrush != null) {
+                            drawCircle(brush = counterBrush, center = counterCenter, radius = counterR)
+                        }
+                        val pGlow = pressGlowState?.value ?: 0f
+                        if (pGlow > 0.01f) {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = (if (palette.isDark) 0.20f else 0.36f) * pGlow),
+                                        bounceAccent.copy(alpha = 0.14f * pGlow),
+                                        Color.Transparent
+                                    ),
+                                    center = pressCenter,
+                                    radius = pressR
+                                )
                             )
-                        )
+                        }
                     }
                 }
                 .border(borderStroke, shape)
@@ -2101,217 +2152,35 @@ fun LiquidGlassBottomNav(
     }
 }
 
+/**
+ * Lightweight static playing-state bar glyph (replaces continuous infinite-transition
+ * waveform bars inside list rows and mini-player to eliminate idle GPU/CPU frames).
+ */
 @Composable
 fun MiniEqualizerIndicator(
     isPlaying: Boolean,
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val effects = LocalLumaEffects.current
-    val transition = rememberInfiniteTransition(label = "mini_eq")
-    val bar0 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq0"
-    )
-    val bar1 by transition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(510, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq1"
-    )
-    val bar2 by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq2"
-    )
-    val bar3 by transition.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 0.28f,
-        animationSpec = infiniteRepeatable(tween(460, easing = LinearEasing), RepeatMode.Reverse),
-        label = "eq3"
-    )
+    val barHeights = remember(isPlaying) {
+        if (isPlaying) floatArrayOf(0.58f, 0.96f, 0.72f, 0.44f)
+        else floatArrayOf(0.30f, 0.48f, 0.36f, 0.28f)
+    }
 
     Canvas(modifier = modifier.size(width = 18.dp, height = 16.dp)) {
-        val bars = if (isPlaying && effects.effectiveAnimations) {
-            floatArrayOf(bar0, bar1, bar2, bar3)
-        } else if (isPlaying) {
-            floatArrayOf(0.55f, 0.95f, 0.7f, 0.45f)
-        } else {
-            floatArrayOf(0.30f, 0.50f, 0.38f, 0.28f)
-        }
-        val count = bars.size
+        val count = barHeights.size
         val barW = (size.width / count) * 0.58f
         val gap = (size.width / count) * 0.42f
+        val alpha = if (isPlaying) 1f else 0.55f
         for (i in 0 until count) {
-            val h = (size.height * bars[i]).coerceAtLeast(3f)
+            val h = (size.height * barHeights[i]).coerceAtLeast(3f)
             val x = i * (barW + gap) + gap / 2f
             drawRoundRect(
-                color = accentColor,
+                color = accentColor.copy(alpha = alpha),
                 topLeft = Offset(x, size.height - h),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(barW / 2f, barW / 2f)
             )
-        }
-    }
-}
-
-@Composable
-fun AudioVisualizerCanvas(
-    frame: AudioVisualizerFrame,
-    mode: VisualizerMode,
-    isPlaying: Boolean,
-    dynamicColors: List<Color>? = null,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalLumaPalette.current
-    val wavePath = remember { Path() }
-    val waveGlowPath = remember { Path() }
-
-    val colorA = dynamicColors?.getOrNull(0) ?: palette.accentSecondary
-    val colorB = dynamicColors?.getOrNull(1) ?: palette.accentPrimary
-    val colorC = dynamicColors?.getOrNull(2) ?: Color(0xFF9C6BFF)
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val bands = frame.spectrumBands
-        val wave = frame.waveformSamples
-
-        when (mode) {
-            VisualizerMode.SPECTRUM -> {
-                val count = bands.size
-                val barW = (w / count) * 0.58f
-                val gap = (w / count) * 0.42f
-                val centerY = h * 0.52f
-                for (i in 0 until count) {
-                    val amp = if (isPlaying) bands[i].coerceAtLeast(0.05f) else 0.04f
-                    val barH = amp * h * 0.84f
-                    val x = i * (barW + gap) + gap / 2f
-                    val frac = i.toFloat() / count
-                    val color = if (frac < 0.5f) {
-                        lerpColor(colorA, colorB, frac * 2f)
-                    } else {
-                        lerpColor(colorB, colorC, (frac - 0.5f) * 2f)
-                    }
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(x, centerY - barH / 2f),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                    )
-                }
-            }
-
-            VisualizerMode.BARS -> {
-                val count = 24
-                val barW = (w / count) * 0.65f
-                val gap = (w / count) * 0.35f
-                for (i in 0 until count) {
-                    val srcIdx = (i * bands.size / count).coerceIn(0, bands.lastIndex)
-                    val amp = if (isPlaying) bands[srcIdx].coerceAtLeast(0.05f) else 0.04f
-                    val barH = amp * h * 0.9f
-                    val x = i * (barW + gap) + gap / 2f
-                    val topY = h - barH
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(colorA, colorB)
-                        ),
-                        topLeft = Offset(x, topY),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                    )
-                    if (isPlaying && amp > 0.12f) {
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.72f),
-                            topLeft = Offset(x, (topY - 5f).coerceAtLeast(0f)),
-                            size = Size(barW, 2.5f),
-                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                        )
-                    }
-                }
-            }
-
-            VisualizerMode.WAVEFORM -> {
-                wavePath.reset()
-                val midY = h / 2f
-                val step = w / (wave.size - 1).coerceAtLeast(1)
-                for (i in wave.indices) {
-                    val sample = if (isPlaying) wave[i] else 0f
-                    val x = i * step
-                    val y = midY + sample * (h * 0.42f)
-                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-                }
-                drawPath(
-                    path = wavePath,
-                    brush = Brush.horizontalGradient(
-                        listOf(colorA, colorB, colorC)
-                    ),
-                    style = Stroke(width = 4f, cap = StrokeCap.Round)
-                )
-            }
-
-            VisualizerMode.CIRCULAR -> {
-                val cx = w / 2f
-                val cy = h / 2f
-                val baseRadius = minOf(w, h) * 0.28f
-                val pulse = if (isPlaying) (frame.bassEnergy * 5f + frame.energy * 3f) else 0f
-                drawCircle(
-                    color = colorA.copy(alpha = 0.45f),
-                    radius = baseRadius + pulse,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.2f)
-                )
-                val count = bands.size
-                for (i in 0 until count) {
-                    val angle = (2.0 * PI * i / count) - PI / 2.0
-                    val amp = if (isPlaying) bands[i].coerceAtLeast(0.05f) else 0.04f
-                    val len = amp * minOf(w, h) * 0.22f
-                    val startX = cx + ((baseRadius + pulse) * cos(angle)).toFloat()
-                    val startY = cy + ((baseRadius + pulse) * sin(angle)).toFloat()
-                    val endX = cx + ((baseRadius + pulse + len) * cos(angle)).toFloat()
-                    val endY = cy + ((baseRadius + pulse + len) * sin(angle)).toFloat()
-                    drawLine(
-                        color = lerpColor(colorA, colorC, i.toFloat() / count),
-                        start = Offset(startX, startY),
-                        end = Offset(endX, endY),
-                        strokeWidth = 5f,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-
-            VisualizerMode.ANIMATED_WAVES -> {
-                val midY = h * 0.54f
-                val points = 40
-                val stepX = w / (points - 1).coerceAtLeast(1)
-                val layers = listOf(
-                    Triple(0, colorA.copy(alpha = 0.92f), 4.5f),
-                    Triple(10, colorB.copy(alpha = 0.72f), 3.2f),
-                    Triple(20, colorC.copy(alpha = 0.58f), 2.4f)
-                )
-                layers.forEach { (bandOffset, strokeColor, strokeW) ->
-                    waveGlowPath.reset()
-                    for (i in 0 until points) {
-                        val t = i.toFloat() / (points - 1)
-                        val bandIdx = ((i * (bands.size - 1) / points) + bandOffset) % bands.size
-                        val bandAmp = if (isPlaying) bands[bandIdx] else 0.02f
-                        val waveSample = if (isPlaying) wave[(i * wave.size / points).coerceIn(0, wave.lastIndex)] else 0f
-                        val envelope = sin(t * PI).toFloat()
-                        val displacement = (bandAmp * 0.72f + waveSample * 0.35f) * h * 0.44f * envelope
-                        val y = midY + sin(t * PI * (3 + bandOffset * 0.1f)).toFloat() * displacement
-                        val x = i * stepX
-                        if (i == 0) waveGlowPath.moveTo(x, y) else waveGlowPath.lineTo(x, y)
-                    }
-                    drawPath(
-                        path = waveGlowPath,
-                        color = strokeColor,
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
-                }
-            }
         }
     }
 }

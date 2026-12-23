@@ -9,8 +9,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.media.MediaMetadataRetriever
@@ -21,12 +19,9 @@ import android.util.Size
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 enum class WidgetSizeBucket(
     val id: String,
@@ -102,176 +97,7 @@ object WidgetArtworkRenderer {
         }
     }
 
-    private val waveformCache = LruCache<String, Bitmap>(12)
     private val lock = Any()
-
-    /**
-     * Renders the glowing circular cyan audio waveform ring strictly from REAL PCM audio samples
-     * captured through Media3's TeeAudioProcessor (AudioSpectrumSink).
-     * When paused or when no real signal is present, renders a calm flat optical glass line
-     * rather than inventing fake animated waves.
-     */
-    fun renderLiveWaveformRing(
-        sizePx: Int,
-        waveformSamples: FloatArray,
-        energy: Float,
-        bassEnergy: Float,
-        hasSignal: Boolean,
-        isPlaying: Boolean
-    ): Bitmap? {
-        val safeSize = sizePx.coerceIn(72, 184)
-        return runCatching {
-            val bmp = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            val cx = safeSize / 2f
-            val cy = safeSize / 2f
-            val active = isPlaying && hasSignal
-            val pulseScale = if (active) (bassEnergy * 0.045f + energy * 0.025f).coerceIn(0f, 0.06f) else 0f
-            val outerR = safeSize * (0.40f + pulseScale)
-
-            // Deep polished glass disc interior
-            val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    cx - outerR * 0.2f,
-                    cy - outerR * 0.25f,
-                    outerR * 1.15f,
-                    intArrayOf(
-                        Color.argb(if (active) 165 else 125, 22, 58, 98),
-                        Color.argb(if (active) 208 else 168, 6, 16, 38),
-                        Color.argb(232, 9, 24, 52)
-                    ),
-                    floatArrayOf(0f, 0.58f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawCircle(cx, cy, outerR, discPaint)
-
-            // Soft radial ambient glow responding to real bass energy (no harsh border line)
-            val outerGlowR = (outerR + safeSize * (if (active) 0.085f + bassEnergy * 0.04f else 0.04f))
-                .coerceAtMost(safeSize * 0.495f)
-            val ambientHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    cx, cy, outerGlowR,
-                    intArrayOf(
-                        Color.argb(0, 74, 226, 255),
-                        Color.argb(if (active) (88 + (bassEnergy * 90).toInt()).coerceAtMost(195) else 48, 74, 226, 255),
-                        Color.argb(if (active) (44 + (energy * 50).toInt()).coerceAtMost(110) else 20, 146, 118, 255),
-                        Color.argb(0, 146, 118, 255)
-                    ),
-                    floatArrayOf(0.72f, 0.85f, 0.93f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawCircle(cx, cy, outerGlowR, ambientHaloPaint)
-
-            // Specular optical rim
-            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = (safeSize * 0.015f).coerceAtLeast(1.8f)
-                shader = LinearGradient(
-                    0f, 0f, safeSize.toFloat(), safeSize.toFloat(),
-                    intArrayOf(
-                        Color.argb(if (active) 252 else 170, 210, 252, 255),
-                        Color.argb(if (active) 245 else 150, 74, 228, 255),
-                        Color.argb(if (active) 225 else 140, 152, 128, 255)
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawCircle(cx, cy, outerR, rimPaint)
-
-            // Real PCM waveform curve inside the glass orb
-            val waveLeft = cx - outerR * 0.80f
-            val waveWidth = outerR * 1.60f
-            val maxAmp = outerR * 0.56f
-            val samples = if (waveformSamples.isNotEmpty()) waveformSamples.size else 32
-            val wavePath = Path()
-            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = (safeSize * 0.009f).coerceAtLeast(1.0f)
-                strokeCap = Paint.Cap.ROUND
-                color = Color.argb(if (active) 104 else 45, 118, 242, 255)
-            }
-
-            for (i in 0 until samples) {
-                val t = i.toFloat() / (samples - 1).coerceAtLeast(1)
-                val x = waveLeft + t * waveWidth
-                val env = sin(t * PI).toFloat()
-                val rawSample = if (active && i < waveformSamples.size) {
-                    waveformSamples[i].coerceIn(-1f, 1f)
-                } else {
-                    0f
-                }
-                val y = cy + rawSample * maxAmp * env
-                if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
-
-                if (active && i % 2 == 0 && abs(rawSample) > 0.02f) {
-                    canvas.drawLine(x, cy, x, y, barPaint)
-                }
-            }
-
-            // Soft wide halo around active real waveform
-            if (active) {
-                val waveGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = (safeSize * (0.028f + energy * 0.022f)).coerceAtLeast(3.0f)
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    color = Color.argb((84 + (energy * 95).toInt()).coerceAtMost(190), 86, 232, 255)
-                }
-                canvas.drawPath(wavePath, waveGlowPaint)
-            }
-
-            // Bright cyan-white core curve
-            val waveCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = (safeSize * (if (active) 0.017f else 0.011f)).coerceAtLeast(1.4f)
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                shader = LinearGradient(
-                    waveLeft, cy, waveLeft + waveWidth, cy,
-                    intArrayOf(
-                        Color.argb(if (active) 225 else 115, 110, 224, 255),
-                        Color.argb(if (active) 255 else 155, 232, 253, 255),
-                        Color.argb(if (active) 225 else 115, 148, 178, 255)
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawPath(wavePath, waveCorePaint)
-            bmp
-        }.getOrNull()
-    }
-
-    /**
-     * Renders a calm resting circular glass waveform ring (used before live PCM frames arrive
-     * or while paused/stopped). Never invents fake musical motion.
-     */
-    fun renderCircularWaveformRing(
-        sizePx: Int,
-        trackSeed: String,
-        isPlaying: Boolean
-    ): Bitmap? {
-        val safeSize = sizePx.coerceIn(72, 184)
-        val key = "rest_${safeSize}_${if (isPlaying) 1 else 0}"
-        synchronized(lock) {
-            waveformCache.get(key)?.takeUnless { it.isRecycled }?.let { return it }
-        }
-        val bmp = renderLiveWaveformRing(
-            sizePx = safeSize,
-            waveformSamples = FloatArray(0),
-            energy = 0f,
-            bassEnergy = 0f,
-            hasSignal = false,
-            isPlaying = isPlaying
-        )
-        if (bmp != null) {
-            synchronized(lock) { waveformCache.put(key, bmp) }
-        }
-        return bmp
-    }
 
     fun computeArtworkKey(artUriString: String?, mediaUriString: String?): String? {
         val raw = when {

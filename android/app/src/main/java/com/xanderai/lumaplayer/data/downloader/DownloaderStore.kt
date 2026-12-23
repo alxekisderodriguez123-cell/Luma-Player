@@ -7,6 +7,8 @@ import org.json.JSONObject
 class DownloaderStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    @Volatile
+    private var lastSavedJson: String? = null
 
     fun loadStorageConfig(): DownloadStorageConfig {
         val uri = prefs.getString(KEY_TREE_URI, null)?.takeIf { it.isNotBlank() }
@@ -106,7 +108,10 @@ class DownloaderStore(context: Context) {
             }
             arr.put(obj)
         }
-        prefs.edit().putString(KEY_TASKS_JSON, arr.toString()).apply()
+        val serialized = arr.toString()
+        if (serialized == lastSavedJson) return
+        lastSavedJson = serialized
+        prefs.edit().putString(KEY_TASKS_JSON, serialized).apply()
     }
 
     private companion object {

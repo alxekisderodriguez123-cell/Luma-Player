@@ -15,14 +15,6 @@ enum class RepeatMode {
     ONE
 }
 
-enum class VisualizerMode(val label: String) {
-    SPECTRUM("Barras de espectro"),
-    BARS("Barras verticales"),
-    WAVEFORM("Ondas de audio"),
-    CIRCULAR("Visualizador circular"),
-    ANIMATED_WAVES("Formas de onda animadas")
-}
-
 enum class MotionIntensity(val label: String, val speedMultiplier: Float) {
     FULL("Completa", 1.0f),
     BALANCED("Equilibrada", 0.7f),

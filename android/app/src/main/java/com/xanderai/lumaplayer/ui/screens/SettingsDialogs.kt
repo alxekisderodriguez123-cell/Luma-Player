@@ -55,7 +55,6 @@ import com.xanderai.lumaplayer.data.backup.RemoteBackupSummary
 import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.DuplicateGroup
 import com.xanderai.lumaplayer.data.model.QueueBehavior
-import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
 import com.xanderai.lumaplayer.data.repository.DuplicateDeletionGuard
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
@@ -65,38 +64,6 @@ import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.util.Locale
-
-@Composable
-internal fun SettingsVisualizerDialog(
-    selectedMode: VisualizerMode,
-    onSelectMode: (VisualizerMode) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Modo de visualizador") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                VisualizerMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectMode(mode) }
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(mode.label, fontWeight = FontWeight.Medium)
-                        if (selectedMode == mode) Text("Activo")
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cerrar") }
-        }
-    )
-}
 
 @Composable
 internal fun SettingsQueueBehaviorDialog(

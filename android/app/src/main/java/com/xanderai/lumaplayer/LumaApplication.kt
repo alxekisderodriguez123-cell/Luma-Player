@@ -18,7 +18,6 @@ import com.xanderai.lumaplayer.data.youtube.StandaloneYouTubeAccountManager
 import com.xanderai.lumaplayer.data.youtube.YouTubeAccountPort
 import com.xanderai.lumaplayer.data.youtube.YouTubeApiService
 import com.xanderai.lumaplayer.data.youtube.YouTubeRepository
-import com.xanderai.lumaplayer.playback.AudioSpectrumSink
 import com.xanderai.lumaplayer.playback.EqualizerManager
 import com.xanderai.lumaplayer.playback.PlaybackController
 
@@ -35,8 +34,6 @@ class LumaApplication : Application(), ImageLoaderFactory {
     lateinit var repository: LumaRepository
         private set
     lateinit var backupManager: LumaBackupManager
-        private set
-    lateinit var audioSpectrumSink: AudioSpectrumSink
         private set
     lateinit var equalizerManager: EqualizerManager
         private set
@@ -60,7 +57,6 @@ class LumaApplication : Application(), ImageLoaderFactory {
         repository = LumaRepository(this, scanner, database, artworkCacheManager, preferences)
         repository.ensureNotificationChannels()
         backupManager = LumaBackupManager(this, database, repository, preferences)
-        audioSpectrumSink = AudioSpectrumSink()
         equalizerManager = EqualizerManager()
         playbackController = PlaybackController(this, repository, preferences)
         youTubeAccountManager = StandaloneYouTubeAccountManager()

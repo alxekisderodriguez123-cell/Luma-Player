@@ -910,10 +910,13 @@ class PlaybackController(
         progressJob = scope.launch {
             var tickCount = 0
             while (isActive) {
-                mediaController?.let { p ->
+                val p = mediaController
+                var isCurrentlyPlaying = false
+                if (p != null) {
                     val dur = (p.duration.takeIf { it > 0 } ?: _uiState.value.durationMs).coerceAtLeast(0L)
                     val pos = p.currentPosition.coerceAtLeast(0L)
                     val playing = p.isPlaying
+                    isCurrentlyPlaying = playing
                     val queueIdx = p.currentMediaItemIndex
 
                     // Apply configured crossfade tail near end of audio track
@@ -951,12 +954,16 @@ class PlaybackController(
                         }
                     }
 
-                    tickCount++
-                    if (tickCount % 10 == 0 && playing) {
-                        persistSessionSnapshot()
+                    if (playing) {
+                        tickCount++
+                        if (tickCount % 20 == 0) {
+                            persistSessionSnapshot()
+                        }
+                    } else {
+                        tickCount = 0
                     }
                 }
-                delay(200L)
+                delay(if (isCurrentlyPlaying) 250L else 1000L)
             }
         }
     }

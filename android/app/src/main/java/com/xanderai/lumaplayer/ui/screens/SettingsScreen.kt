@@ -55,7 +55,6 @@ import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.QueueBehavior
 import com.xanderai.lumaplayer.data.model.SleepTimerState
 import com.xanderai.lumaplayer.data.model.ThemeMode
-import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.model.YouTubeFallbackSearchMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
@@ -96,7 +95,6 @@ fun SettingsScreen(
     onSetArtworkAnimationEnabled: (Boolean) -> Unit,
     onSetDynamicBackgroundEnabled: (Boolean) -> Unit,
     onSetLightingEffectsEnabled: (Boolean) -> Unit,
-    onSetVisualizerEnabled: (Boolean) -> Unit,
     onSetGestureSensitivity: (GestureSensitivity) -> Unit,
     onSetCoverFlowEnabled: (Boolean) -> Unit = {},
     onSetLibraryViewStyle: (LibraryViewStyle) -> Unit = {},
@@ -110,7 +108,6 @@ fun SettingsScreen(
     onSetVerticalStackSpeed: (Float) -> Unit = {},
     onSetVerticalStackMotionIntensity: (MotionIntensity) -> Unit = {},
     onSetPinchZoomEnabled: (Boolean) -> Unit = {},
-    onSetReactiveBackgroundEnabled: (Boolean) -> Unit = {},
     onSetDynamicColorsEnabled: (Boolean) -> Unit = {},
     onSetLyricsAutoScrollEnabled: (Boolean) -> Unit = {},
     onSetLyricsKaraokeEnabled: (Boolean) -> Unit = {},
@@ -128,7 +125,6 @@ fun SettingsScreen(
     onClearArtworkCache: () -> Unit,
     onRemoveExcludedPath: (String) -> Unit,
     onSetNotifications: (Boolean) -> Unit,
-    onSetVisualizerMode: (VisualizerMode) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     onOpenEqualizer: () -> Unit,
     backupState: BackupUiState = BackupUiState(),
@@ -176,7 +172,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var showTimerDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
-    var showVisualizerDialog by remember { mutableStateOf(false) }
     var showQueueBehaviorDialog by remember { mutableStateOf(false) }
     var showDuplicatesDialog by remember { mutableStateOf(false) }
     var showExcludedDialog by remember { mutableStateOf(false) }
@@ -228,8 +223,7 @@ fun SettingsScreen(
             onOpenTimerDialog = { showTimerDialog = true },
             onOpenQueueBehaviorDialog = { showQueueBehaviorDialog = true },
             onOpenDuplicatesDialog = { showDuplicatesDialog = true },
-            onOpenEqualizer = onOpenEqualizer,
-            onOpenVisualizerDialog = { showVisualizerDialog = true }
+            onOpenEqualizer = onOpenEqualizer
         )
     }
 
@@ -359,7 +353,6 @@ fun SettingsScreen(
             onSetVerticalStackMotionIntensity = onSetVerticalStackMotionIntensity,
             onSetPinchZoomEnabled = onSetPinchZoomEnabled,
             onSetDynamicColorsEnabled = onSetDynamicColorsEnabled,
-            onSetReactiveBackgroundEnabled = onSetReactiveBackgroundEnabled,
             onSetMotionIntensity = onSetMotionIntensity,
             onSetGestureSensitivity = onSetGestureSensitivity,
             onSetHapticsEnabled = onSetHapticsEnabled,
@@ -475,8 +468,6 @@ fun SettingsScreen(
             sectionAccent = settingsAccent,
             haptics = haptics,
             onOpenEqualizer = onOpenEqualizer,
-            onSetVisualizerEnabled = onSetVisualizerEnabled,
-            onOpenVisualizerDialog = { showVisualizerDialog = true },
             onSetReplayGainEnabled = onSetReplayGainEnabled,
             onSetReplayGainPreampDb = onSetReplayGainPreampDb,
             onSetAudiobookModeEnabled = onSetAudiobookModeEnabled,
@@ -529,17 +520,6 @@ fun SettingsScreen(
                 showTimerDialog = false
             },
             onDismiss = { showTimerDialog = false }
-        )
-    }
-
-    if (showVisualizerDialog) {
-        SettingsVisualizerDialog(
-            selectedMode = settings.visualizerMode,
-            onSelectMode = { mode ->
-                onSetVisualizerMode(mode)
-                showVisualizerDialog = false
-            },
-            onDismiss = { showVisualizerDialog = false }
         )
     }
 

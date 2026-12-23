@@ -10,7 +10,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -39,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,16 +72,13 @@ import com.xanderai.lumaplayer.data.backup.GoogleSignInOutcome
 import com.xanderai.lumaplayer.data.backup.RemoteBackupSummary
 import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
-import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.EqualizerState
-import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.MediaKind
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.ShuffleConfig
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
 import com.xanderai.lumaplayer.data.preferences.AppSettings
-import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfileStore
 import com.xanderai.lumaplayer.data.repository.BackgroundMediaSaveResult
 import com.xanderai.lumaplayer.data.repository.BatchDeleteOutcome
@@ -626,7 +621,11 @@ fun LumaNavHost(
     val showChrome = currentRoute in MAIN_TAB_ROUTES
     val canSwipeTabs = showChrome && selectedPlaylistId == null
     val contentLayer = rememberGraphicsLayer()
-    val recordChromeLayer = showChrome && effects.effectiveBlurLevel > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isFullscreenVideoRoute = currentRoute == "video_player" || currentRoute?.startsWith("youtube_player") == true
+    val recordChromeLayer = showChrome &&
+        !isFullscreenVideoRoute &&
+        effects.effectiveBlurLevel > 0f &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val selectMainTab: (BottomNavTab) -> Unit = remember(navController) {
         { tab ->
@@ -688,7 +687,7 @@ fun LumaNavHost(
         }
     }
 
-    val isFullscreenVideoRoute = currentRoute == "video_player" || currentRoute?.startsWith("youtube_player") == true
+    val shouldPauseBackdrop = isBackgroundGalleryOpen || isFullscreenVideoRoute || currentRoute == "splash"
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -709,7 +708,7 @@ fun LumaNavHost(
                 customBackgroundPath = settings.customBackgroundPath,
                 customBackgroundType = settings.customBackgroundType,
                 presetBackgroundId = settings.presetBackgroundId,
-                pauseBackgroundAnimation = isBackgroundGalleryOpen,
+                pauseBackgroundAnimation = shouldPauseBackdrop,
                 backgroundBlur = settings.backgroundBlur,
                 backgroundDim = settings.backgroundDim,
                 backgroundBrightness = settings.backgroundBrightness,
@@ -1250,7 +1249,6 @@ fun LumaNavHost(
                             onSetArtworkAnimationEnabled = { v -> scope.launch { app.preferences.setArtworkAnimationEnabled(v) } },
                             onSetDynamicBackgroundEnabled = { v -> scope.launch { app.preferences.setDynamicBackgroundEnabled(v) } },
                             onSetLightingEffectsEnabled = { v -> scope.launch { app.preferences.setLightingEffectsEnabled(v) } },
-                            onSetVisualizerEnabled = { v -> scope.launch { app.preferences.setVisualizerEnabled(v) } },
                             onSetGestureSensitivity = { s -> scope.launch { app.preferences.setGestureSensitivity(s) } },
                             onSetCoverFlowEnabled = { v -> scope.launch { app.preferences.setCoverFlowEnabled(v) } },
                             onSetLibraryViewStyle = { style -> scope.launch { app.preferences.setLibraryViewStyle(style) } },
@@ -1264,7 +1262,6 @@ fun LumaNavHost(
                             onSetVerticalStackSpeed = { v -> scope.launch { app.preferences.setVerticalStackSpeed(v) } },
                             onSetVerticalStackMotionIntensity = { i -> scope.launch { app.preferences.setVerticalStackMotionIntensity(i) } },
                             onSetPinchZoomEnabled = { v -> scope.launch { app.preferences.setPinchZoomEnabled(v) } },
-                            onSetReactiveBackgroundEnabled = { v -> scope.launch { app.preferences.setReactiveBackgroundEnabled(v) } },
                             onSetDynamicColorsEnabled = { v -> scope.launch { app.preferences.setDynamicColorsEnabled(v) } },
                             onSetLyricsAutoScrollEnabled = { v -> scope.launch { app.preferences.setLyricsAutoScrollEnabled(v) } },
                             onSetLyricsKaraokeEnabled = { v -> scope.launch { app.preferences.setLyricsKaraokeEnabled(v) } },
@@ -1291,7 +1288,6 @@ fun LumaNavHost(
                                     onRequestNotificationPermission()
                                 }
                             },
-                            onSetVisualizerMode = { m -> scope.launch { app.preferences.setVisualizerMode(m) } },
                             onSetSleepTimer = { mins -> app.playbackController.startSleepTimer(mins) },
                             onOpenEqualizer = { navController.navigate("equalizer") },
                             backupState = backupState,
@@ -1465,13 +1461,6 @@ fun LumaNavHost(
                             else slideOutVertically(tween(dur, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(dur))
                         }
                     ) {
-                        val needSpectrum = effects.effectiveVisualizer || effects.effectiveReactiveBg
-                        DisposableEffect(needSpectrum) {
-                            app.audioSpectrumSink.setConsumerActive("player", needSpectrum)
-                            onDispose {
-                                app.audioSpectrumSink.setConsumerActive("player", false)
-                            }
-                        }
                         val currentAudioTrack = remember(playbackState.currentMediaId, playbackState.currentKind, tracks) {
                             if (playbackState.currentKind == MediaKind.AUDIO) {
                                 tracks.find { it.id == playbackState.currentMediaId }
@@ -1485,8 +1474,6 @@ fun LumaNavHost(
                         ExpandedPlayerScreen(
                             playbackState = playbackState,
                             progressFlow = app.playbackController.progressState,
-                            visualizerFrameFlow = app.audioSpectrumSink.visualizerFrame,
-                            visualizerMode = settings.visualizerMode,
                             isFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
                             lyrics = currentLyrics,
                             ambientColors = ambientColors,
@@ -1510,9 +1497,6 @@ fun LumaNavHost(
                             },
                             onOpenQueue = { navController.navigate("queue") },
                             onOpenEqualizer = { navController.navigate("equalizer") },
-                            onChangeVisualizerMode = { mode ->
-                                scope.launch { app.preferences.setVisualizerMode(mode) }
-                            },
                             onSetSleepTimer = { mins -> app.playbackController.startSleepTimer(mins) },
                             canDeleteCurrentTrack = currentAudioTrack != null,
                             onDeleteCurrentTrack = {
@@ -1589,20 +1573,11 @@ fun LumaNavHost(
 
                     composable("equalizer") {
                         val eqState by app.preferences.equalizerFlow.collectAsState(initial = EqualizerState())
-                        val needEqSpectrum = effects.effectiveVisualizer && playbackState.isPlaying
-                        DisposableEffect(needEqSpectrum) {
-                            app.audioSpectrumSink.setConsumerActive("equalizer", needEqSpectrum)
-                            onDispose {
-                                app.audioSpectrumSink.setConsumerActive("equalizer", false)
-                            }
-                        }
                         EqualizerScreen(
                             state = eqState,
                             replayGainEnabled = settings.replayGainEnabled,
                             replayGainDb = playbackState.currentReplayGainDb,
                             onToggleReplayGain = { v -> scope.launch { app.preferences.setReplayGainEnabled(v) } },
-                            visualizerFrameFlow = app.audioSpectrumSink.visualizerFrame,
-                            isPlaying = playbackState.isPlaying,
                             onBack = { navController.popBackStack() },
                             onUpdateState = { next ->
                                 scope.launch { app.preferences.saveEqualizerState(next) }

@@ -68,8 +68,7 @@ internal fun buildSettingsSearchIndex(
     onOpenTimerDialog: () -> Unit,
     onOpenQueueBehaviorDialog: () -> Unit,
     onOpenDuplicatesDialog: () -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenVisualizerDialog: () -> Unit
+    onOpenEqualizer: () -> Unit
 ): List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry("theme", "Apariencia", "Tema", "Claro, oscuro o automático", "tema claro oscuro auto modo", "sec_appearance"))
     add(SettingsSearchEntry("custom_bg", "Apariencia", "Fondos y galería animada", "Estáticos, animados en bucle o archivo propio", "fondo personalizado predeterminado imagen gif video movimiento dinamico galeria estaticos animados eclipse", "row_custom_bg"))
@@ -80,7 +79,7 @@ internal fun buildSettingsSearchIndex(
     add(SettingsSearchEntry("library_style", "Movimiento y 3D", "Estilo de visualización", "Cover Flow, Rueda 3D o Tradicional", "cover flow rueda 3d tradicional estilo biblioteca", "sec_motion"))
     add(SettingsSearchEntry("vertical_stack", "Movimiento y 3D", "Carrusel vertical 3D", "Tarjetas apiladas y superpuestas con perspectiva", "pila vertical carrusel 3d superposicion perspectiva", "sec_motion"))
     add(SettingsSearchEntry("pinch_zoom", "Movimiento y 3D", "Zoom dinámico con dos dedos", "Pellizcar para ajustar columnas", "pellizco zoom columnas densidad", "sec_motion"))
-    add(SettingsSearchEntry("dynamic_colors", "Movimiento y 3D", "Colores dinámicos e iluminación RGB", "Adapta carátulas, fondo reactivo y reflejos", "colores dinamicos rgb caratula fondo reactivo luz bateria", "sec_motion"))
+    add(SettingsSearchEntry("dynamic_colors", "Movimiento y 3D", "Colores dinámicos e iluminación RGB", "Adapta carátulas y reflejos a la paleta del álbum", "colores dinamicos rgb caratula luz bateria", "sec_motion"))
     add(SettingsSearchEntry("gestures", "Movimiento y 3D", "Gestos y vibración háptica", "Sensibilidad al deslizar y gestos en vídeo", "gestos sensibilidad deslizar haptica vibracion video", "sec_motion"))
     add(SettingsSearchEntry("lyrics", "Reproducción y Letras", "Letras sincronizadas y karaoke", "Desplazamiento automático, karaoke y tamaño", "letras lrc karaoke fuente auto scroll", "sec_playback"))
     add(SettingsSearchEntry("crossfade", "Reproducción y Letras", "Crossfade, Gapless y reanudar", "Fundido entre pistas, sin pausas y segundo plano", "crossfade gapless sin pausas reanudar segundo plano audio", "sec_playback"))
@@ -96,7 +95,6 @@ internal fun buildSettingsSearchIndex(
     add(SettingsSearchEntry("backup_drive", "Copia de seguridad", "Google Drive y cuenta", "Vincular Google, copia automática y restaurar", "google drive copia backup restaurar wifi frecuencia cuenta", "sec_backup"))
     add(SettingsSearchEntry("youtube_fallback", "YouTube", "Búsqueda alternativa en YouTube", "Confirmar o buscar automáticamente cuando no hay resultados locales", "youtube online busqueda alternativa", "sec_youtube"))
     add(SettingsSearchEntry("equalizer", "Audio", "Ecualizador y efectos 3D", "Ecualizador de 10 bandas, graves y virtualizador", "ecualizador bandas graves bass boost 3d audio", "sec_audio", onOpenEqualizer))
-    add(SettingsSearchEntry("visualizer", "Audio", "Visualizador de audio", "Activar y elegir estilo del visualizador", "visualizador espectro barras ondas audio", "sec_audio", onOpenVisualizerDialog))
     add(SettingsSearchEntry("general", "General y Acerca de", "Notificaciones, idioma y versión", "Avisos de nuevas canciones o vídeos y acerca de Aureo Player", "notificaciones nuevas canciones videos permisos idioma español acerca de version", "sec_general"))
 }
 

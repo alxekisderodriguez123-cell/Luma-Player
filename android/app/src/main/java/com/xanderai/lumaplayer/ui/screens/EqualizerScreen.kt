@@ -1,7 +1,5 @@
 package com.xanderai.lumaplayer.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,12 +31,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xanderai.lumaplayer.data.model.EqualizerState
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
-import com.xanderai.lumaplayer.playback.AudioVisualizerFrame
 import com.xanderai.lumaplayer.playback.EqualizerPresets
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
@@ -69,10 +64,8 @@ import com.xanderai.lumaplayer.ui.components.RotaryKnobControl
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
-import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun EqualizerScreen(
@@ -80,8 +73,6 @@ fun EqualizerScreen(
     replayGainEnabled: Boolean = false,
     replayGainDb: Float? = null,
     onToggleReplayGain: ((Boolean) -> Unit)? = null,
-    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>? = null,
-    isPlaying: Boolean = false,
     onBack: () -> Unit,
     onUpdateState: (EqualizerState) -> Unit
 ) {
@@ -94,40 +85,6 @@ fun EqualizerScreen(
 
     val cyanAccent = Color(0xFF66E7FF)
     val violetAccent = Color(0xFFA07BFF)
-
-    // Real-time audio levels from AudioSpectrumSink (zero fake simulation)
-    val liveFrame = if (visualizerFrameFlow != null) {
-        visualizerFrameFlow.collectAsState().value
-    } else {
-        AudioVisualizerFrame()
-    }
-    val hasActiveSignal = isPlaying && visualizerFrameFlow != null && liveFrame.hasSignal
-
-    val rawLeftLevel = if (hasActiveSignal) liveFrame.leftLevel.coerceIn(0f, 1f) else 0f
-    val rawRightLevel = if (hasActiveSignal) liveFrame.rightLevel.coerceIn(0f, 1f) else 0f
-    val rawLeftPeak = if (hasActiveSignal) liveFrame.leftPeak.coerceIn(0f, 1f) else 0f
-    val rawRightPeak = if (hasActiveSignal) liveFrame.rightPeak.coerceIn(0f, 1f) else 0f
-
-    val smoothLeft by animateFloatAsState(
-        targetValue = rawLeftLevel,
-        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else if (rawLeftLevel > 0.01f) 55 else 180),
-        label = "eq_vu_left"
-    )
-    val smoothRight by animateFloatAsState(
-        targetValue = rawRightLevel,
-        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else if (rawRightLevel > 0.01f) 55 else 180),
-        label = "eq_vu_right"
-    )
-    val smoothLeftPeak by animateFloatAsState(
-        targetValue = rawLeftPeak,
-        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else 140),
-        label = "eq_vu_left_peak"
-    )
-    val smoothRightPeak by animateFloatAsState(
-        targetValue = rawRightPeak,
-        animationSpec = tween(durationMillis = if (!effects.effectiveAnimations) 1 else 140),
-        label = "eq_vu_right_peak"
-    )
 
     Column(
         modifier = Modifier
@@ -186,13 +143,8 @@ fun EqualizerScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = when {
-                            hasActiveSignal && liveFrame.hasStereoChannels -> "10 bandas · Estéreo L/R en vivo"
-                            hasActiveSignal -> "10 bandas · Señal en vivo"
-                            state.enabled -> "10 bandas · Activo"
-                            else -> "Procesamiento en pausa"
-                        },
-                        color = if (state.enabled || hasActiveSignal) cyanAccent.copy(alpha = 0.85f) else palette.textMuted,
+                        text = if (state.enabled) "10 bandas · Activo" else "Procesamiento en pausa",
+                        color = if (state.enabled) cyanAccent.copy(alpha = 0.85f) else palette.textMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -416,7 +368,7 @@ fun EqualizerScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Main Liquid Glass 2.0 Console: Left Segmented VU + 10-Band Faders + Right Segmented VU
+        // Main Liquid Glass 2.0 Console: 10-Band Optical Vertical Sliders
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -445,16 +397,9 @@ fun EqualizerScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp)
                         .padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (liveFrame.hasStereoChannels || !hasActiveSignal) "L · ESTÉREO" else "L · MONO",
-                        color = cyanAccent.copy(alpha = if (hasActiveSignal || state.enabled) 0.85f else 0.4f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.9.sp
-                    )
                     Text(
                         text = "+15 dB  ·  0 dB  ·  -15 dB",
                         color = palette.textMuted,
@@ -462,83 +407,46 @@ fun EqualizerScreen(
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.5.sp
                     )
-                    Text(
-                        text = if (liveFrame.hasStereoChannels || !hasActiveSignal) "R · ESTÉREO" else "R · MONO",
-                        color = violetAccent.copy(alpha = if (hasActiveSignal || state.enabled) 0.85f else 0.4f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.9.sp
-                    )
                 }
 
+                // 10-Band Optical Vertical Sliders
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    // Left Real-Time Stereo Segmented VU Meter with Peak Hold
-                    VerticalSegmentedMeter(
-                        level = smoothLeft,
-                        peakLevel = smoothLeftPeak,
-                        active = smoothLeft > 0.008f || smoothLeftPeak > 0.01f,
-                        glassMode = glassMode,
-                        label = "L",
-                        accentLow = Color(0xFF34E4FF),
-                        accentMid = Color(0xFF4F8CFF),
-                        accentHigh = Color(0xFF9C6BFF),
-                        modifier = Modifier.padding(top = 18.dp, end = 2.dp)
-                    )
-
-                    // 10-Band Optical Vertical Sliders
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        EqualizerPresets.bandFrequencies.forEachIndexed { idx, freqLabel ->
-                            val mb = state.bandLevelsMb.getOrElse(idx) { 0 }
-                            val norm = ((mb + 1500f) / 3000f).coerceIn(0f, 1f)
-                            val bandFraction = idx.toFloat() / (EqualizerPresets.bandFrequencies.size - 1).coerceAtLeast(1)
-                            val bandColor = lerp(cyanAccent, violetAccent, bandFraction)
-                            VerticalBandFader(
-                                label = freqLabel,
-                                dbValue = mb / 100f,
-                                normalizedValue = norm,
-                                accentColor = bandColor,
-                                enabled = state.enabled,
-                                glassMode = glassMode,
-                                onValueChange = { newNorm ->
-                                    val newMb = ((newNorm * 3000f) - 1500f).toInt().coerceIn(-1500, 1500)
-                                    val prevMb = state.bandLevelsMb.getOrElse(idx) { 0 }
-                                    if (abs(newMb) < 60 && abs(prevMb) >= 60) {
-                                        haptics.tick()
-                                    }
-                                    val updated = state.bandLevelsMb.toMutableList()
-                                    updated[idx] = newMb
-                                    onUpdateState(
-                                        state.copy(
-                                            presetName = "Personalizado",
-                                            bandLevelsMb = updated
-                                        )
+                    EqualizerPresets.bandFrequencies.forEachIndexed { idx, freqLabel ->
+                        val mb = state.bandLevelsMb.getOrElse(idx) { 0 }
+                        val norm = ((mb + 1500f) / 3000f).coerceIn(0f, 1f)
+                        val bandFraction = idx.toFloat() / (EqualizerPresets.bandFrequencies.size - 1).coerceAtLeast(1)
+                        val bandColor = lerp(cyanAccent, violetAccent, bandFraction)
+                        VerticalBandFader(
+                            label = freqLabel,
+                            dbValue = mb / 100f,
+                            normalizedValue = norm,
+                            accentColor = bandColor,
+                            enabled = state.enabled,
+                            glassMode = glassMode,
+                            onValueChange = { newNorm ->
+                                val newMb = ((newNorm * 3000f) - 1500f).toInt().coerceIn(-1500, 1500)
+                                val prevMb = state.bandLevelsMb.getOrElse(idx) { 0 }
+                                if (abs(newMb) < 60 && abs(prevMb) >= 60) {
+                                    haptics.tick()
+                                }
+                                val updated = state.bandLevelsMb.toMutableList()
+                                updated[idx] = newMb
+                                onUpdateState(
+                                    state.copy(
+                                        presetName = "Personalizado",
+                                        bandLevelsMb = updated
                                     )
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-
-                    // Right Real-Time Stereo Segmented VU Meter with Peak Hold
-                    VerticalSegmentedMeter(
-                        level = smoothRight,
-                        peakLevel = smoothRightPeak,
-                        active = smoothRight > 0.008f || smoothRightPeak > 0.01f,
-                        glassMode = glassMode,
-                        label = "R",
-                        accentLow = Color(0xFF4FD8FF),
-                        accentMid = Color(0xFF7B70FF),
-                        accentHigh = Color(0xFFFF6EC7),
-                        modifier = Modifier.padding(top = 18.dp, start = 2.dp)
-                    )
                 }
             }
         }
@@ -688,130 +596,6 @@ fun EqualizerScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun VerticalSegmentedMeter(
-    level: Float,
-    peakLevel: Float,
-    active: Boolean,
-    glassMode: LiquidGlassMode,
-    label: String,
-    accentLow: Color,
-    accentMid: Color,
-    accentHigh: Color,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalLumaPalette.current
-    val segments = when (glassMode) {
-        LiquidGlassMode.FULL -> 18
-        LiquidGlassMode.BALANCED -> 14
-        LiquidGlassMode.LIGHT -> 10
-        LiquidGlassMode.OFF -> 8
-    }
-    val litCount = if (active) (level.coerceIn(0f, 1f) * segments).roundToInt() else 0
-    val peakIdx = if (active && peakLevel > 0.03f) {
-        ((peakLevel.coerceIn(0f, 1f) * (segments - 1)).roundToInt()).coerceIn(0, segments - 1)
-    } else -1
-
-    Column(
-        modifier = modifier.width(15.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Canvas(
-            modifier = Modifier
-                .width(12.dp)
-                .height(186.dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val trackRadius = CornerRadius(w / 2f, w / 2f)
-
-            // Recessed translucent meter housing
-            drawRoundRect(
-                color = if (palette.isDark) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.30f),
-                topLeft = Offset.Zero,
-                size = Size(w, h),
-                cornerRadius = trackRadius
-            )
-            if (glassMode != LiquidGlassMode.OFF) {
-                drawRoundRect(
-                    color = Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.38f),
-                    topLeft = Offset.Zero,
-                    size = Size(w, h),
-                    cornerRadius = trackRadius,
-                    style = Stroke(width = 0.75.dp.toPx())
-                )
-            }
-
-            val pad = 3.dp.toPx()
-            val usableH = (h - pad * 2f).coerceAtLeast(10f)
-            val gap = 2.dp.toPx()
-            val segH = ((usableH - gap * (segments - 1)) / segments).coerceAtLeast(2f)
-            val segW = (w - pad * 1.4f).coerceAtLeast(4f)
-            val segX = (w - segW) / 2f
-
-            for (i in 0 until segments) {
-                val frac = i.toFloat() / (segments - 1).coerceAtLeast(1)
-                val y = h - pad - segH - i * (segH + gap)
-                val isLit = i < litCount
-                val isPeakCap = (i == peakIdx)
-                val segColor = when {
-                    frac < 0.5f -> lerp(accentLow, accentMid, frac * 2f)
-                    else -> lerp(accentMid, accentHigh, (frac - 0.5f) * 2f)
-                }
-
-                if (isLit) {
-                    if (glassMode == LiquidGlassMode.FULL) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(segColor.copy(alpha = 0.36f), Color.Transparent),
-                                center = Offset(w / 2f, y + segH / 2f),
-                                radius = w * 0.95f
-                            ),
-                            radius = w * 0.95f,
-                            center = Offset(w / 2f, y + segH / 2f)
-                        )
-                    }
-                    drawRoundRect(
-                        color = segColor.copy(alpha = 0.96f),
-                        topLeft = Offset(segX, y),
-                        size = Size(segW, segH),
-                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-                    )
-                    if (glassMode != LiquidGlassMode.OFF) {
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.42f),
-                            topLeft = Offset(segX, y),
-                            size = Size(segW, segH * 0.36f),
-                            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                        )
-                    }
-                } else if (isPeakCap) {
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.92f),
-                        topLeft = Offset(segX, y),
-                        size = Size(segW, segH),
-                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-                    )
-                } else {
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.22f),
-                        topLeft = Offset(segX, y),
-                        size = Size(segW, segH),
-                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = label,
-            color = if (active && litCount > 0) accentLow else palette.textMuted,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Bold
-        )
     }
 }
 

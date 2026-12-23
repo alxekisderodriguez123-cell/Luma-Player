@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,9 +20,11 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 /**
  * Single app-scoped coordinator for Aureo Downloader.
@@ -57,8 +60,17 @@ class AureoDownloaderManager(
         DirectMediaDownloaderAdapter(httpClient = httpClient)
     )
 
+    private data class QueuedDownload(
+        val record: DownloadTaskRecord,
+        val media: AnalyzedMedia,
+        val option: DownloadOption
+    )
+
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val queueLock = Any()
+    private val pendingQueue = ArrayDeque<QueuedDownload>()
+    private val persistLock = Any()
 
     private val _uiState = MutableStateFlow(
         DownloaderUiState(
@@ -306,9 +318,12 @@ class AureoDownloaderManager(
     }
 
     fun cancelTask(taskId: String) {
+        synchronized(queueLock) {
+            pendingQueue.removeAll { it.record.id == taskId }
+        }
         activeCalls.remove(taskId)?.let { runCatching { it.cancel() } }
         activeJobs.remove(taskId)?.cancel()
-        updateTask(taskId) {
+        updateTask(taskId, persist = true) {
             if (it.isActive) {
                 it.copy(
                     status = DownloadTaskStatus.CANCELLED,
@@ -319,25 +334,33 @@ class AureoDownloaderManager(
                 it
             }
         }
+        dispatchNextQueuedDownload()
     }
 
     fun removeTaskFromHistory(taskId: String) {
+        synchronized(queueLock) {
+            pendingQueue.removeAll { it.record.id == taskId }
+        }
         if (activeJobs.containsKey(taskId)) {
             cancelTask(taskId)
         }
+        var snapshot: List<DownloadTaskRecord> = emptyList()
         _uiState.update { state ->
             val next = state.tasks.filterNot { it.id == taskId }
-            store.saveTasks(next)
+            snapshot = next
             state.copy(tasks = next)
         }
+        persistTasksAsync(snapshot)
     }
 
     fun clearFinishedHistory() {
+        var snapshot: List<DownloadTaskRecord> = emptyList()
         _uiState.update { state ->
             val next = state.tasks.filter { it.isActive }
-            store.saveTasks(next)
+            snapshot = next
             state.copy(tasks = next)
         }
+        persistTasksAsync(snapshot)
     }
 
     private fun launchDownloadJob(
@@ -345,13 +368,43 @@ class AureoDownloaderManager(
         media: AnalyzedMedia,
         option: DownloadOption
     ) {
+        val shouldStartNow = synchronized(queueLock) {
+            if (activeJobs.size < MAX_CONCURRENT_DOWNLOADS) {
+                true
+            } else {
+                pendingQueue.addLast(QueuedDownload(initialRecord, media, option))
+                false
+            }
+        }
+        if (!shouldStartNow) return
+
+        startDownloadJobNow(initialRecord, media, option)
+    }
+
+    private fun dispatchNextQueuedDownload() {
+        while (true) {
+            val nextItem = synchronized(queueLock) {
+                if (activeJobs.size < MAX_CONCURRENT_DOWNLOADS && pendingQueue.isNotEmpty()) {
+                    pendingQueue.removeFirst()
+                } else null
+            } ?: return
+            startDownloadJobNow(nextItem.record, nextItem.media, nextItem.option)
+        }
+    }
+
+    private fun startDownloadJobNow(
+        initialRecord: DownloadTaskRecord,
+        media: AnalyzedMedia,
+        option: DownloadOption
+    ) {
         val adapter = adapters.firstOrNull { it.platform == media.platform } ?: run {
-            updateTask(initialRecord.id) {
+            updateTask(initialRecord.id, persist = true) {
                 it.copy(
                     status = DownloadTaskStatus.FAILED,
                     errorMessage = "Adaptador de descarga no disponible."
                 )
             }
+            dispatchNextQueuedDownload()
             return
         }
 
@@ -401,18 +454,22 @@ class AureoDownloaderManager(
                     val buffer = ByteArray(32 * 1024)
                     var bytesReadTotal = 0L
                     var lastEmitMs = 0L
+                    var lastPersistMs = System.currentTimeMillis()
 
                     body.byteStream().use { input ->
                         while (true) {
+                            coroutineContext.ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             handle.outputStream.write(buffer, 0, read)
                             bytesReadTotal += read
 
                             val now = System.currentTimeMillis()
-                            if (now - lastEmitMs >= 180L) {
+                            if (now - lastEmitMs >= PROGRESS_EMIT_INTERVAL_MS) {
                                 lastEmitMs = now
-                                updateTask(initialRecord.id) {
+                                val shouldPersist = (now - lastPersistMs) >= PROGRESS_PERSIST_INTERVAL_MS
+                                if (shouldPersist) lastPersistMs = now
+                                updateTask(initialRecord.id, persist = shouldPersist) {
                                     it.copy(
                                         bytesDownloaded = bytesReadTotal,
                                         totalBytes = contentLength,
@@ -482,6 +539,7 @@ class AureoDownloaderManager(
             } finally {
                 activeCalls.remove(initialRecord.id)
                 activeJobs.remove(initialRecord.id)
+                dispatchNextQueuedDownload()
             }
         }
 
@@ -489,28 +547,51 @@ class AureoDownloaderManager(
     }
 
     private fun upsertTask(record: DownloadTaskRecord) {
+        var snapshot: List<DownloadTaskRecord> = emptyList()
         _uiState.update { state ->
             val next = listOf(record) + state.tasks.filterNot { it.id == record.id }
-            store.saveTasks(next)
+            snapshot = next
             state.copy(tasks = next)
         }
+        persistTasksAsync(snapshot)
     }
 
-    private fun updateTask(taskId: String, transform: (DownloadTaskRecord) -> DownloadTaskRecord) {
+    private fun updateTask(
+        taskId: String,
+        persist: Boolean = true,
+        transform: (DownloadTaskRecord) -> DownloadTaskRecord
+    ) {
+        var snapshotToPersist: List<DownloadTaskRecord>? = null
         _uiState.update { state ->
             var changed = false
             val next = state.tasks.map { task ->
                 if (task.id == taskId) {
-                    changed = true
-                    transform(task)
+                    val updated = transform(task)
+                    if (updated != task) changed = true
+                    updated
                 } else task
             }
             if (changed) {
-                store.saveTasks(next)
+                if (persist) snapshotToPersist = next
                 state.copy(tasks = next)
             } else {
                 state
             }
         }
+        snapshotToPersist?.let { persistTasksAsync(it) }
+    }
+
+    private fun persistTasksAsync(tasks: List<DownloadTaskRecord>) {
+        scope.launch {
+            synchronized(persistLock) {
+                store.saveTasks(tasks)
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_CONCURRENT_DOWNLOADS = 2
+        const val PROGRESS_EMIT_INTERVAL_MS = 250L
+        const val PROGRESS_PERSIST_INTERVAL_MS = 1500L
     }
 }

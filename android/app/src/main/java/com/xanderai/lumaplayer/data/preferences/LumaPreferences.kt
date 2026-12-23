@@ -30,7 +30,6 @@ import com.xanderai.lumaplayer.data.model.RepeatMode
 import com.xanderai.lumaplayer.data.model.ShuffleMode
 import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
-import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.model.YouTubeFallbackSearchMode
 import com.xanderai.lumaplayer.data.model.parseHomeSectionOrder
 import com.xanderai.lumaplayer.data.model.parseHomeSectionSet
@@ -63,7 +62,6 @@ data class AppSettings(
     val artworkAnimationEnabled: Boolean = true,
     val dynamicBackgroundEnabled: Boolean = true,
     val lightingEffectsEnabled: Boolean = true,
-    val visualizerEnabled: Boolean = true,
     val gestureSensitivity: GestureSensitivity = GestureSensitivity.MEDIUM,
     val coverFlowEnabled: Boolean = true,
     val libraryViewStyle: LibraryViewStyle = LibraryViewStyle.COVER_FLOW,
@@ -82,7 +80,6 @@ data class AppSettings(
     val artistsZoomColumns: Int = 2,
     val videosZoomColumns: Int = 2,
     val playlistsZoomColumns: Int = 1,
-    val reactiveBackgroundEnabled: Boolean = true,
     val dynamicColorsEnabled: Boolean = true,
     val lyricsAutoScrollEnabled: Boolean = true,
     val lyricsKaraokeEnabled: Boolean = true,
@@ -93,7 +90,6 @@ data class AppSettings(
     val gestureHapticsEnabled: Boolean = true,
     val backgroundPlayback: Boolean = true,
     val notificationsEnabled: Boolean = true,
-    val visualizerMode: VisualizerMode = VisualizerMode.SPECTRUM,
     val gaplessPlayback: Boolean = true,
     val crossfadeSeconds: Int = 0,           // 0..12 seconds
     val resumePlaybackOnStart: Boolean = true,
@@ -155,7 +151,6 @@ class LumaPreferences(private val context: Context) {
         val ARTWORK_ANIMATION_ENABLED = booleanPreferencesKey("artwork_animation_enabled")
         val DYNAMIC_BACKGROUND_ENABLED = booleanPreferencesKey("dynamic_background_enabled")
         val LIGHTING_EFFECTS_ENABLED = booleanPreferencesKey("lighting_effects_enabled")
-        val VISUALIZER_ENABLED = booleanPreferencesKey("visualizer_enabled")
         val GESTURE_SENSITIVITY = stringPreferencesKey("gesture_sensitivity")
 
         val COVER_FLOW_ENABLED = booleanPreferencesKey("cover_flow_enabled")
@@ -175,7 +170,6 @@ class LumaPreferences(private val context: Context) {
         val ARTISTS_ZOOM_COLUMNS = intPreferencesKey("artists_zoom_columns")
         val VIDEOS_ZOOM_COLUMNS = intPreferencesKey("videos_zoom_columns")
         val PLAYLISTS_ZOOM_COLUMNS = intPreferencesKey("playlists_zoom_columns")
-        val REACTIVE_BG_ENABLED = booleanPreferencesKey("reactive_bg_enabled")
         val DYNAMIC_COLORS_ENABLED = booleanPreferencesKey("dynamic_colors_enabled")
         val LYRICS_AUTO_SCROLL = booleanPreferencesKey("lyrics_auto_scroll")
         val LYRICS_KARAOKE = booleanPreferencesKey("lyrics_karaoke")
@@ -187,7 +181,6 @@ class LumaPreferences(private val context: Context) {
 
         val BACKGROUND_PLAYBACK = booleanPreferencesKey("background_playback")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
-        val VISUALIZER_MODE = stringPreferencesKey("visualizer_mode")
         val GAPLESS_PLAYBACK = booleanPreferencesKey("gapless_playback")
         val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
         val RESUME_ON_START = booleanPreferencesKey("resume_on_start")
@@ -271,7 +264,6 @@ class LumaPreferences(private val context: Context) {
             artworkAnimationEnabled = prefs[Keys.ARTWORK_ANIMATION_ENABLED] ?: true,
             dynamicBackgroundEnabled = prefs[Keys.DYNAMIC_BACKGROUND_ENABLED] ?: true,
             lightingEffectsEnabled = prefs[Keys.LIGHTING_EFFECTS_ENABLED] ?: true,
-            visualizerEnabled = prefs[Keys.VISUALIZER_ENABLED] ?: true,
             gestureSensitivity = runCatching {
                 GestureSensitivity.valueOf(prefs[Keys.GESTURE_SENSITIVITY] ?: GestureSensitivity.MEDIUM.name)
             }.getOrDefault(GestureSensitivity.MEDIUM),
@@ -310,7 +302,6 @@ class LumaPreferences(private val context: Context) {
             artistsZoomColumns = (prefs[Keys.ARTISTS_ZOOM_COLUMNS] ?: 2).coerceIn(1, 4),
             videosZoomColumns = (prefs[Keys.VIDEOS_ZOOM_COLUMNS] ?: 2).coerceIn(1, 3),
             playlistsZoomColumns = (prefs[Keys.PLAYLISTS_ZOOM_COLUMNS] ?: 1).coerceIn(1, 2),
-            reactiveBackgroundEnabled = prefs[Keys.REACTIVE_BG_ENABLED] ?: true,
             dynamicColorsEnabled = prefs[Keys.DYNAMIC_COLORS_ENABLED] ?: true,
             lyricsAutoScrollEnabled = prefs[Keys.LYRICS_AUTO_SCROLL] ?: true,
             lyricsKaraokeEnabled = prefs[Keys.LYRICS_KARAOKE] ?: true,
@@ -323,9 +314,6 @@ class LumaPreferences(private val context: Context) {
             gestureHapticsEnabled = prefs[Keys.GESTURE_HAPTICS_ENABLED] ?: true,
             backgroundPlayback = prefs[Keys.BACKGROUND_PLAYBACK] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-            visualizerMode = runCatching {
-                VisualizerMode.valueOf(prefs[Keys.VISUALIZER_MODE] ?: VisualizerMode.SPECTRUM.name)
-            }.getOrDefault(VisualizerMode.SPECTRUM),
             gaplessPlayback = prefs[Keys.GAPLESS_PLAYBACK] ?: true,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 0,
             resumePlaybackOnStart = prefs[Keys.RESUME_ON_START] ?: true,
@@ -490,10 +478,6 @@ class LumaPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.LIGHTING_EFFECTS_ENABLED] = enabled }
     }
 
-    suspend fun setVisualizerEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.VISUALIZER_ENABLED] = enabled }
-    }
-
     suspend fun setGestureSensitivity(sensitivity: GestureSensitivity) {
         context.dataStore.edit { it[Keys.GESTURE_SENSITIVITY] = sensitivity.name }
     }
@@ -579,10 +563,6 @@ class LumaPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.PLAYLISTS_ZOOM_COLUMNS] = columns.coerceIn(1, 2) }
     }
 
-    suspend fun setReactiveBackgroundEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.REACTIVE_BG_ENABLED] = enabled }
-    }
-
     suspend fun setDynamicColorsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLORS_ENABLED] = enabled }
     }
@@ -636,7 +616,6 @@ class LumaPreferences(private val context: Context) {
             it[Keys.ARTWORK_ANIMATION_ENABLED] = true
             it[Keys.DYNAMIC_BACKGROUND_ENABLED] = true
             it[Keys.LIGHTING_EFFECTS_ENABLED] = true
-            it[Keys.VISUALIZER_ENABLED] = true
             it[Keys.GESTURE_SENSITIVITY] = GestureSensitivity.MEDIUM.name
             it[Keys.COVER_FLOW_ENABLED] = true
             it[Keys.LIBRARY_VIEW_STYLE] = LibraryViewStyle.COVER_FLOW.name
@@ -650,7 +629,6 @@ class LumaPreferences(private val context: Context) {
             it[Keys.VERTICAL_STACK_SPEED] = 1.0f
             it[Keys.VERTICAL_STACK_MOTION_INTENSITY] = MotionIntensity.FULL.name
             it[Keys.PINCH_ZOOM_ENABLED] = true
-            it[Keys.REACTIVE_BG_ENABLED] = true
             it[Keys.DYNAMIC_COLORS_ENABLED] = true
             it[Keys.LYRICS_AUTO_SCROLL] = true
             it[Keys.LYRICS_KARAOKE] = true
@@ -666,10 +644,6 @@ class LumaPreferences(private val context: Context) {
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
-    }
-
-    suspend fun setVisualizerMode(mode: VisualizerMode) {
-        context.dataStore.edit { it[Keys.VISUALIZER_MODE] = mode.name }
     }
 
     suspend fun setGaplessPlayback(enabled: Boolean) {
@@ -858,7 +832,6 @@ class LumaPreferences(private val context: Context) {
             put("artworkAnimationEnabled", s.artworkAnimationEnabled)
             put("dynamicBackgroundEnabled", s.dynamicBackgroundEnabled)
             put("lightingEffectsEnabled", s.lightingEffectsEnabled)
-            put("visualizerEnabled", s.visualizerEnabled)
             put("gestureSensitivity", s.gestureSensitivity.name)
             put("libraryViewStyle", s.libraryViewStyle.name)
             put("transitionSpeed", s.transitionSpeed.toDouble())
@@ -876,7 +849,6 @@ class LumaPreferences(private val context: Context) {
             put("artistsZoomColumns", s.artistsZoomColumns)
             put("videosZoomColumns", s.videosZoomColumns)
             put("playlistsZoomColumns", s.playlistsZoomColumns)
-            put("reactiveBackgroundEnabled", s.reactiveBackgroundEnabled)
             put("dynamicColorsEnabled", s.dynamicColorsEnabled)
             put("lyricsAutoScrollEnabled", s.lyricsAutoScrollEnabled)
             put("lyricsKaraokeEnabled", s.lyricsKaraokeEnabled)
@@ -887,7 +859,6 @@ class LumaPreferences(private val context: Context) {
             put("gestureHapticsEnabled", s.gestureHapticsEnabled)
             put("backgroundPlayback", s.backgroundPlayback)
             put("notificationsEnabled", s.notificationsEnabled)
-            put("visualizerMode", s.visualizerMode.name)
             put("gaplessPlayback", s.gaplessPlayback)
             put("crossfadeSeconds", s.crossfadeSeconds)
             put("resumePlaybackOnStart", s.resumePlaybackOnStart)
@@ -953,7 +924,6 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("artworkAnimationEnabled")) prefs[Keys.ARTWORK_ANIMATION_ENABLED] = settingsObj.optBoolean("artworkAnimationEnabled", true)
                 if (settingsObj.has("dynamicBackgroundEnabled")) prefs[Keys.DYNAMIC_BACKGROUND_ENABLED] = settingsObj.optBoolean("dynamicBackgroundEnabled", true)
                 if (settingsObj.has("lightingEffectsEnabled")) prefs[Keys.LIGHTING_EFFECTS_ENABLED] = settingsObj.optBoolean("lightingEffectsEnabled", true)
-                if (settingsObj.has("visualizerEnabled")) prefs[Keys.VISUALIZER_ENABLED] = settingsObj.optBoolean("visualizerEnabled", true)
                 runCatching { GestureSensitivity.valueOf(settingsObj.optString("gestureSensitivity")) }.getOrNull()?.let {
                     prefs[Keys.GESTURE_SENSITIVITY] = it.name
                 }
@@ -978,7 +948,6 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("artistsZoomColumns")) prefs[Keys.ARTISTS_ZOOM_COLUMNS] = settingsObj.optInt("artistsZoomColumns", 2).coerceIn(1, 4)
                 if (settingsObj.has("videosZoomColumns")) prefs[Keys.VIDEOS_ZOOM_COLUMNS] = settingsObj.optInt("videosZoomColumns", 2).coerceIn(1, 3)
                 if (settingsObj.has("playlistsZoomColumns")) prefs[Keys.PLAYLISTS_ZOOM_COLUMNS] = settingsObj.optInt("playlistsZoomColumns", 1).coerceIn(1, 2)
-                if (settingsObj.has("reactiveBackgroundEnabled")) prefs[Keys.REACTIVE_BG_ENABLED] = settingsObj.optBoolean("reactiveBackgroundEnabled", true)
                 if (settingsObj.has("dynamicColorsEnabled")) prefs[Keys.DYNAMIC_COLORS_ENABLED] = settingsObj.optBoolean("dynamicColorsEnabled", true)
                 if (settingsObj.has("lyricsAutoScrollEnabled")) prefs[Keys.LYRICS_AUTO_SCROLL] = settingsObj.optBoolean("lyricsAutoScrollEnabled", true)
                 if (settingsObj.has("lyricsKaraokeEnabled")) prefs[Keys.LYRICS_KARAOKE] = settingsObj.optBoolean("lyricsKaraokeEnabled", true)
@@ -993,9 +962,6 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("gestureHapticsEnabled")) prefs[Keys.GESTURE_HAPTICS_ENABLED] = settingsObj.optBoolean("gestureHapticsEnabled", true)
                 if (settingsObj.has("backgroundPlayback")) prefs[Keys.BACKGROUND_PLAYBACK] = settingsObj.optBoolean("backgroundPlayback", true)
                 if (settingsObj.has("notificationsEnabled")) prefs[Keys.NOTIFICATIONS_ENABLED] = settingsObj.optBoolean("notificationsEnabled", true)
-                runCatching { VisualizerMode.valueOf(settingsObj.optString("visualizerMode")) }.getOrNull()?.let {
-                    prefs[Keys.VISUALIZER_MODE] = it.name
-                }
                 if (settingsObj.has("gaplessPlayback")) prefs[Keys.GAPLESS_PLAYBACK] = settingsObj.optBoolean("gaplessPlayback", true)
                 if (settingsObj.has("crossfadeSeconds")) prefs[Keys.CROSSFADE_SECONDS] = settingsObj.optInt("crossfadeSeconds", 0).coerceIn(0, 12)
                 if (settingsObj.has("resumePlaybackOnStart")) prefs[Keys.RESUME_ON_START] = settingsObj.optBoolean("resumePlaybackOnStart", true)

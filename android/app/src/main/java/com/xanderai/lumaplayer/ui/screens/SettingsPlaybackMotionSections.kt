@@ -22,14 +22,12 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.FolderOff
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
@@ -100,7 +98,6 @@ internal fun SettingsMotionSection(
     onSetVerticalStackMotionIntensity: (MotionIntensity) -> Unit,
     onSetPinchZoomEnabled: (Boolean) -> Unit,
     onSetDynamicColorsEnabled: (Boolean) -> Unit,
-    onSetReactiveBackgroundEnabled: (Boolean) -> Unit,
     onSetMotionIntensity: (MotionIntensity) -> Unit,
     onSetGestureSensitivity: (GestureSensitivity) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
@@ -173,13 +170,11 @@ internal fun SettingsMotionSection(
         SettingsMotionSelectorsBlock(
             pinchZoomEnabled = settings.pinchZoomEnabled,
             dynamicColorsEnabled = settings.dynamicColorsEnabled,
-            reactiveBackgroundEnabled = settings.reactiveBackgroundEnabled,
             motionIntensity = settings.motionIntensity,
             gestureSensitivity = settings.gestureSensitivity,
             haptics = haptics,
             onSetPinchZoomEnabled = onSetPinchZoomEnabled,
             onSetDynamicColorsEnabled = onSetDynamicColorsEnabled,
-            onSetReactiveBackgroundEnabled = onSetReactiveBackgroundEnabled,
             onSetMotionIntensity = onSetMotionIntensity,
             onSetGestureSensitivity = onSetGestureSensitivity
         )
@@ -360,13 +355,11 @@ private fun SettingsVerticalStackBlock(
 private fun SettingsMotionSelectorsBlock(
     pinchZoomEnabled: Boolean,
     dynamicColorsEnabled: Boolean,
-    reactiveBackgroundEnabled: Boolean,
     motionIntensity: MotionIntensity,
     gestureSensitivity: GestureSensitivity,
     haptics: LumaHapticsController,
     onSetPinchZoomEnabled: (Boolean) -> Unit,
     onSetDynamicColorsEnabled: (Boolean) -> Unit,
-    onSetReactiveBackgroundEnabled: (Boolean) -> Unit,
     onSetMotionIntensity: (MotionIntensity) -> Unit,
     onSetGestureSensitivity: (GestureSensitivity) -> Unit
 ) {
@@ -384,21 +377,11 @@ private fun SettingsMotionSelectorsBlock(
     SettingsToggleRow(
         icon = Icons.Rounded.ColorLens,
         title = "Colores dinámicos de carátula",
-        subtitle = "Adapta visualizador, botones y resaltado a los colores del álbum",
+        subtitle = "Adapta botones y resaltado a los colores del álbum",
         checked = dynamicColorsEnabled,
         onCheckedChange = {
             haptics.tick()
             onSetDynamicColorsEnabled(it)
-        }
-    )
-    SettingsToggleRow(
-        icon = Icons.Rounded.BlurOn,
-        title = "Fondo reactivo al ritmo",
-        subtitle = "Pulso sutil de graves y luz ambiental en el reproductor",
-        checked = reactiveBackgroundEnabled,
-        onCheckedChange = {
-            haptics.tick()
-            onSetReactiveBackgroundEnabled(it)
         }
     )
     Column(
@@ -762,8 +745,6 @@ internal fun SettingsAudioSection(
     sectionAccent: Color,
     haptics: LumaHapticsController,
     onOpenEqualizer: () -> Unit,
-    onSetVisualizerEnabled: (Boolean) -> Unit,
-    onOpenVisualizerDialog: () -> Unit,
     onSetReplayGainEnabled: (Boolean) -> Unit,
     onSetReplayGainPreampDb: (Float) -> Unit,
     onSetAudiobookModeEnabled: (Boolean) -> Unit,
@@ -786,22 +767,6 @@ internal fun SettingsAudioSection(
             title = "Ecualizador y efectos 3D",
             valueText = "10 bandas",
             onClick = onOpenEqualizer
-        )
-        SettingsToggleRow(
-            icon = Icons.Rounded.BlurOn,
-            title = "Visualizador de audio",
-            subtitle = "Desactívalo para ahorrar batería",
-            checked = settings.visualizerEnabled,
-            onCheckedChange = {
-                haptics.tick()
-                onSetVisualizerEnabled(it)
-            }
-        )
-        SettingsNavRow(
-            icon = Icons.Rounded.GraphicEq,
-            title = "Estilo de visualizador",
-            valueText = settings.visualizerMode.label,
-            onClick = onOpenVisualizerDialog
         )
         SettingsToggleRow(
             icon = Icons.Rounded.Headphones,

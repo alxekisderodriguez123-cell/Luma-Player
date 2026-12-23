@@ -61,7 +61,6 @@ data class LumaEffectsConfig(
     val artworkAnimationEnabled: Boolean = true,
     val dynamicBackgroundEnabled: Boolean = true,
     val lightingEffectsEnabled: Boolean = true,
-    val visualizerEnabled: Boolean = true,
     val glassBlurLevel: Float = 0.72f,
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
     val gestureSensitivity: GestureSensitivity = GestureSensitivity.MEDIUM,
@@ -77,7 +76,6 @@ data class LumaEffectsConfig(
     val verticalStackSpeed: Float = 1.0f,
     val verticalStackMotionIntensity: MotionIntensity = MotionIntensity.FULL,
     val pinchZoomEnabled: Boolean = true,
-    val reactiveBackgroundEnabled: Boolean = true,
     val dynamicColorsEnabled: Boolean = true,
     val lyricsAutoScrollEnabled: Boolean = true,
     val lyricsKaraokeEnabled: Boolean = true,
@@ -104,9 +102,6 @@ data class LumaEffectsConfig(
     val effectiveDynamicBg: Boolean
         get() = dynamicBackgroundEnabled && !batterySaverMode
 
-    val effectiveVisualizer: Boolean
-        get() = visualizerEnabled && !batterySaverMode
-
     val effectiveArtworkMotion: Boolean
         get() = artworkAnimationEnabled && !reducedMotion && !batterySaverMode
 
@@ -130,9 +125,6 @@ data class LumaEffectsConfig(
 
     val effectiveDynamicColors: Boolean
         get() = dynamicColorsEnabled && !batterySaverMode
-
-    val effectiveReactiveBg: Boolean
-        get() = reactiveBackgroundEnabled && !batterySaverMode
 
     val effectiveGestureHaptics: Boolean
         get() = hapticsEnabled && gestureHapticsEnabled
@@ -316,7 +308,6 @@ fun LumaPlayerTheme(
         artworkAnimationEnabled = settings.artworkAnimationEnabled,
         dynamicBackgroundEnabled = settings.dynamicBackgroundEnabled,
         lightingEffectsEnabled = settings.lightingEffectsEnabled,
-        visualizerEnabled = settings.visualizerEnabled,
         glassBlurLevel = settings.glassBlurLevel,
         liquidGlassMode = settings.liquidGlassMode,
         gestureSensitivity = settings.gestureSensitivity,
@@ -332,7 +323,6 @@ fun LumaPlayerTheme(
         verticalStackSpeed = settings.verticalStackSpeed,
         verticalStackMotionIntensity = settings.verticalStackMotionIntensity,
         pinchZoomEnabled = settings.pinchZoomEnabled,
-        reactiveBackgroundEnabled = settings.reactiveBackgroundEnabled,
         dynamicColorsEnabled = settings.dynamicColorsEnabled,
         lyricsAutoScrollEnabled = settings.lyricsAutoScrollEnabled,
         lyricsKaraokeEnabled = settings.lyricsKaraokeEnabled,

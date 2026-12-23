@@ -59,7 +59,6 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Label
@@ -108,7 +107,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -132,11 +130,8 @@ import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.RepeatMode
-import com.xanderai.lumaplayer.data.model.VisualizerMode
 import com.xanderai.lumaplayer.data.repository.MediaShareHelper
-import com.xanderai.lumaplayer.playback.AudioVisualizerFrame
 import com.xanderai.lumaplayer.ui.components.ArtworkThumbnail
-import com.xanderai.lumaplayer.ui.components.AudioVisualizerCanvas
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.formatDuration
@@ -145,9 +140,7 @@ import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import com.xanderai.lumaplayer.ui.theme.defaultDynamicPaletteFor
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -156,8 +149,6 @@ import kotlinx.coroutines.launch
 fun ExpandedPlayerScreen(
     playbackState: PlaybackUiState,
     progressFlow: StateFlow<PlaybackProgress>,
-    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>,
-    visualizerMode: VisualizerMode,
     isFavorite: Boolean,
     lyrics: List<LyricLine>,
     ambientColors: Pair<Color, Color>?,
@@ -177,7 +168,6 @@ fun ExpandedPlayerScreen(
     onToggleFavorite: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenEqualizer: () -> Unit,
-    onChangeVisualizerMode: (VisualizerMode) -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     canDeleteCurrentTrack: Boolean = false,
     onDeleteCurrentTrack: () -> Unit = {},
@@ -293,16 +283,20 @@ fun ExpandedPlayerScreen(
         label = "repeat_rotation"
     )
 
-    val infinitePulse = rememberInfiniteTransition(label = "play_aura_transition")
-    val playPulse by infinitePulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (playbackState.isPlaying && effects.effectiveAnimations && effects.effectiveLighting) 1.12f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = AnimationRepeatMode.Reverse
-        ),
-        label = "play_aura_pulse"
-    )
+    val shouldPulsePlayAura = playbackState.isPlaying && effects.effectiveAnimations && effects.effectiveLighting
+    val playPulse = if (shouldPulsePlayAura) {
+        val infinitePulse = rememberInfiniteTransition(label = "play_aura_transition")
+        val anim by infinitePulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                repeatMode = AnimationRepeatMode.Reverse
+            ),
+            label = "play_aura_pulse"
+        )
+        anim
+    } else 1f
 
     val playButtonInteraction = remember { MutableInteractionSource() }
     val playButtonPressed by playButtonInteraction.collectIsPressedAsState()
@@ -326,18 +320,6 @@ fun ExpandedPlayerScreen(
                 }
             }
     ) {
-        // Leaf music-reactive backdrop aura (collects visualizer flow in isolation)
-        if (effects.effectiveReactiveBg) {
-            ReactivePlayerBackdrop(
-                visualizerFrameFlow = visualizerFrameFlow,
-                primaryColor = dynPrimary,
-                secondaryColor = dynSecondary,
-                complementaryColor = dynComplementary,
-                isPlaying = playbackState.isPlaying,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -786,75 +768,6 @@ fun ExpandedPlayerScreen(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Real-time Audio Visualizer with dynamic cover palette
-                if (effects.effectiveVisualizer) {
-                    LiquidGlassCard(
-                        cornerRadius = 18.dp,
-                        tier = LumaGlassTier.CARD,
-                        onClick = {
-                            haptics.tick()
-                            val modes = VisualizerMode.entries
-                            val next = modes[(modes.indexOf(visualizerMode) + 1) % modes.size]
-                            onChangeVisualizerMode(next)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(74.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            ExpandedAudioVisualizer(
-                                visualizerFrameFlow = visualizerFrameFlow,
-                                mode = visualizerMode,
-                                isPlaying = playbackState.isPlaying,
-                                dynamicColors = listOf(dynSecondary, dynPrimary, dynComplementary),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Text(
-                                text = visualizerMode.label,
-                                color = palette.textMuted,
-                                fontSize = 10.sp,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(end = 2.dp)
-                            )
-                        }
-                    }
-                } else {
-                    LiquidGlassCard(
-                        cornerRadius = 16.dp,
-                        tier = LumaGlassTier.ROW,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = palette.textMuted,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "  Visualizador desactivado (modo ahorro)",
-                                color = palette.textMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -901,9 +814,6 @@ fun ExpandedPlayerScreen(
                 fallbackDurationMs = playbackState.durationMs,
                 activeColor = dynSecondary,
                 secondaryColor = dynPrimary,
-                visualizerFrameFlow = visualizerFrameFlow,
-                isPlaying = playbackState.isPlaying,
-                trackSeed = playbackState.currentTitle,
                 onSeekTo = onSeekTo
             )
 
@@ -1387,79 +1297,6 @@ fun ExpandedPlayerScreen(
 }
 
 @Composable
-private fun ReactivePlayerBackdrop(
-    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>,
-    primaryColor: Color,
-    secondaryColor: Color,
-    complementaryColor: Color,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val frame by visualizerFrameFlow.collectAsState()
-    val bass = if (isPlaying) frame.bassEnergy else 0.08f
-    val mid = if (isPlaying) frame.midEnergy else 0.06f
-    val treble = if (isPlaying) frame.trebleEnergy else 0.05f
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val radiusA = w * (0.48f + bass * 0.28f)
-        val centerA = Offset(w * 0.5f, h * 0.34f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    primaryColor.copy(alpha = (0.14f + bass * 0.24f).coerceIn(0.08f, 0.42f)),
-                    Color.Transparent
-                ),
-                center = centerA,
-                radius = radiusA
-            ),
-            center = centerA,
-            radius = radiusA
-        )
-
-        val radiusB = w * (0.42f + mid * 0.22f)
-        val centerB = Offset(w * 0.25f, h * 0.58f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    secondaryColor.copy(alpha = (0.10f + mid * 0.18f).coerceIn(0.05f, 0.30f)),
-                    Color.Transparent
-                ),
-                center = centerB,
-                radius = radiusB
-            ),
-            center = centerB,
-            radius = radiusB
-        )
-
-        val radiusC = w * (0.36f + treble * 0.18f)
-        val centerC = Offset(w * 0.78f, h * 0.24f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    complementaryColor.copy(alpha = (0.08f + treble * 0.16f).coerceIn(0.04f, 0.26f)),
-                    Color.Transparent
-                ),
-                center = centerC,
-                radius = radiusC
-            ),
-            center = centerC,
-            radius = radiusC
-        )
-
-        if (isPlaying && bass > 0.18f) {
-            drawCircle(
-                color = secondaryColor.copy(alpha = (bass * 0.22f).coerceAtMost(0.24f)),
-                radius = w * (0.32f + bass * 0.16f),
-                center = centerA,
-                style = Stroke(width = 2.5f)
-            )
-        }
-    }
-}
-
-@Composable
 private fun GlassActionButton(
     icon: ImageVector,
     active: Boolean,
@@ -1547,32 +1384,11 @@ fun SleepTimerDialog(
 }
 
 @Composable
-private fun ExpandedAudioVisualizer(
-    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>,
-    mode: VisualizerMode,
-    isPlaying: Boolean,
-    dynamicColors: List<Color>,
-    modifier: Modifier = Modifier
-) {
-    val frame by visualizerFrameFlow.collectAsState()
-    AudioVisualizerCanvas(
-        frame = frame,
-        mode = mode,
-        isPlaying = isPlaying,
-        dynamicColors = dynamicColors,
-        modifier = modifier
-    )
-}
-
-@Composable
 private fun ExpandedSeekBarSection(
     progressFlow: StateFlow<PlaybackProgress>,
     fallbackDurationMs: Long,
     activeColor: Color,
     secondaryColor: Color = Color(0xFF8E6BFF),
-    visualizerFrameFlow: StateFlow<AudioVisualizerFrame>? = null,
-    isPlaying: Boolean = false,
-    trackSeed: String = "",
     onSeekTo: (Long) -> Unit
 ) {
     val palette = LocalLumaPalette.current
@@ -1580,9 +1396,6 @@ private fun ExpandedSeekBarSection(
     val haptics = rememberLumaHaptics()
     val glassMode = effects.effectiveGlassMode
     val progress by progressFlow.collectAsState()
-    val liveFrame = if (visualizerFrameFlow != null && isPlaying && glassMode != LiquidGlassMode.OFF) {
-        visualizerFrameFlow.collectAsState().value
-    } else null
 
     var isSeeking by remember { mutableStateOf(false) }
     var seekFraction by remember { mutableFloatStateOf(0f) }
@@ -1597,7 +1410,7 @@ private fun ExpandedSeekBarSection(
     val smoothProgress by animateFloatAsState(
         targetValue = rawProgress,
         animationSpec = tween(durationMillis = if (isSeeking || !effects.effectiveAnimations) 1 else 180),
-        label = "waveform_progress"
+        label = "seek_bar_progress"
     )
     val thumbScale by animateFloatAsState(
         targetValue = if (isSeeking) 1.25f else 1f,
@@ -1607,31 +1420,6 @@ private fun ExpandedSeekBarSection(
         ),
         label = "seek_thumb_scale"
     )
-
-    val barCount = when (glassMode) {
-        LiquidGlassMode.FULL -> 46
-        LiquidGlassMode.BALANCED -> 38
-        LiquidGlassMode.LIGHT -> 30
-        LiquidGlassMode.OFF -> 0
-    }
-    // Deterministic gentle waveform envelope derived from track metadata so every track has its own curve
-    val baseWaveform = remember(trackSeed, barCount) {
-        if (barCount <= 0) FloatArray(0)
-        else {
-            val seed = abs(trackSeed.ifBlank { "Aureo" }.hashCode())
-            val f1 = 2.4f + (seed % 5) * 0.45f
-            val f2 = 6.2f + ((seed / 7) % 5) * 0.65f
-            val p1 = (seed % 31) * 0.2f
-            val p2 = ((seed / 13) % 29) * 0.24f
-            FloatArray(barCount) { idx ->
-                val t = idx.toFloat() / (barCount - 1).coerceAtLeast(1)
-                val edge = 0.45f + 0.55f * sin(t * PI).toFloat()
-                val w1 = 0.5f + 0.5f * sin(t * PI * f1 + p1).toFloat()
-                val w2 = 0.5f + 0.5f * sin(t * PI * f2 + p2).toFloat()
-                (0.24f + (w1 * 0.48f + w2 * 0.28f) * edge).coerceIn(0.22f, 0.96f)
-            }
-        }
-    }
 
     val cyanGlow = lerp(activeColor, Color(0xFF7BE8FF), 0.35f)
     val playedEnd = lerp(secondaryColor, Color(0xFFA07BFF), 0.30f)
@@ -1677,7 +1465,7 @@ private fun ExpandedSeekBarSection(
             val w = size.width
             val h = size.height
             val cy = h / 2f
-            val capsuleH = if (barCount > 0) 24.dp.toPx() else 10.dp.toPx()
+            val capsuleH = if (glassMode == LiquidGlassMode.OFF) 8.dp.toPx() else 10.dp.toPx()
             val capsuleTop = cy - capsuleH / 2f
             val capsuleR = CornerRadius(capsuleH / 2f, capsuleH / 2f)
             val horizontalPad = 8.dp.toPx()
@@ -1695,9 +1483,9 @@ private fun ExpandedSeekBarSection(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.44f),
+                            Color.White.copy(alpha = if (palette.isDark) 0.18f else 0.46f),
                             Color.Transparent,
-                            activeColor.copy(alpha = 0.08f)
+                            activeColor.copy(alpha = 0.10f)
                         ),
                         startY = capsuleTop,
                         endY = capsuleTop + capsuleH
@@ -1722,13 +1510,13 @@ private fun ExpandedSeekBarSection(
             }
 
             // 2. Integrated played glass gradient fill
-            val fillW = (progressX - 0f).coerceIn(0f, w)
+            val fillW = progressX.coerceIn(0f, w)
             if (fillW > 2f) {
                 val fillBrush = Brush.horizontalGradient(
                     colors = listOf(
-                        cyanGlow.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.92f else 0.42f),
-                        playedEnd.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.92f else 0.36f),
-                        cyanGlow.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.96f else 0.62f)
+                        cyanGlow.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.92f else 0.72f),
+                        playedEnd.copy(alpha = if (glassMode == LiquidGlassMode.OFF) 0.92f else 0.68f),
+                        cyanGlow.copy(alpha = 0.96f)
                     ),
                     startX = 0f,
                     endX = fillW.coerceAtLeast(12f)
@@ -1741,47 +1529,7 @@ private fun ExpandedSeekBarSection(
                 )
             }
 
-            // 3. Integrated audio waveform bars (deterministic track envelope + live spectrum modulation)
-            if (barCount > 0) {
-                val step = usableW / barCount
-                val barW = (step * 0.48f).coerceIn(2f, 4.5f)
-                val maxBarH = capsuleH * 0.72f
-                val bands = liveFrame?.spectrumBands
-                val energyBoost = if (liveFrame != null && glassMode != LiquidGlassMode.LIGHT) {
-                    (liveFrame.energy * 0.22f).coerceIn(0f, 0.22f)
-                } else 0f
-
-                for (i in 0 until barCount) {
-                    val x = horizontalPad + i * step + (step - barW) / 2f
-                    val frac = i.toFloat() / (barCount - 1).coerceAtLeast(1)
-                    val isPlayed = x + barW * 0.5f <= progressX
-                    val distToHead = abs(frac - smoothProgress)
-
-                    var amp = baseWaveform[i]
-                    if (bands != null && bands.isNotEmpty() && glassMode != LiquidGlassMode.LIGHT) {
-                        val bIdx = ((i * bands.size) / barCount).coerceIn(0, bands.lastIndex)
-                        val nearHead = (1f - (distToHead * 4.5f).coerceIn(0f, 1f))
-                        amp = (amp * (0.76f + energyBoost) + bands[bIdx] * (0.28f + nearHead * 0.30f))
-                            .coerceIn(0.18f, 1.0f)
-                    }
-
-                    val bh = (amp * maxBarH).coerceAtLeast(3.5f)
-                    val topY = cy - bh / 2f
-                    val barColor = if (isPlayed) {
-                        lerp(Color.White.copy(alpha = 0.94f), cyanGlow, if (distToHead < 0.08f) 0.1f else 0.38f)
-                    } else {
-                        Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.56f)
-                    }
-                    drawRoundRect(
-                        color = barColor,
-                        topLeft = Offset(x, topY),
-                        size = Size(barW, bh),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                    )
-                }
-            }
-
-            // 4. Specular glass thumb with soft luminous halo
+            // 3. Specular glass thumb with soft luminous halo
             val thumbRadius = 8.5.dp.toPx() * thumbScale
             if (glassMode != LiquidGlassMode.OFF) {
                 drawCircle(
