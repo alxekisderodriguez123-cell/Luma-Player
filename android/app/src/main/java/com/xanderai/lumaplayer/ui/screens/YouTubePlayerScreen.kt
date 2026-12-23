@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -181,7 +182,8 @@ fun YouTubePlayerScreen(
     videoId: String,
     videoItem: YouTubeVideoItem?,
     onBack: () -> Unit,
-    onRecordOnlinePlay: ((videoId: String, title: String, channelTitle: String, listenedMs: Long) -> Unit)? = null
+    onRecordOnlinePlay: ((videoId: String, title: String, channelTitle: String, listenedMs: Long) -> Unit)? = null,
+    onOpenDownloader: (String) -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
     val haptics = rememberLumaHaptics()
@@ -367,6 +369,21 @@ fun YouTubePlayerScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                if (isValidId) {
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            onOpenDownloader("https://www.youtube.com/watch?v=$cleanVideoId")
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Abrir en Aureo Downloader",
+                            tint = palette.accentSecondary
+                        )
+                    }
+                }
 
                 IconButton(
                     onClick = {

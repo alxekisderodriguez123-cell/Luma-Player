@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,10 +27,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
+import androidx.compose.ui.graphics.Color
 import com.xanderai.lumaplayer.ui.components.LumaBackdrop
 import com.xanderai.lumaplayer.ui.components.LumaLogoMark
-import com.xanderai.lumaplayer.ui.components.lumaRgbGlowBorder
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import kotlinx.coroutines.delay
 
@@ -64,24 +64,21 @@ fun SplashScreen(onFinished: () -> Unit) {
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(8.dp)
-                        .lumaRgbGlowBorder(
-                            cornerRadius = 32.dp,
-                            borderWidth = 2.dp,
-                            glowSpread = 6.dp,
-                            animate = true
-                        )
+                        .size(188.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0x4064E7FF),
+                                    Color(0x28C084FC),
+                                    Color.Transparent
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    LiquidGlassCard(
-                        cornerRadius = 32.dp,
-                        strong = true
-                    ) {
-                        Box(modifier = Modifier.padding(28.dp)) {
-                            LumaLogoMark(size = 80.dp)
-                        }
-                    }
+                    LumaLogoMark(size = 148.dp)
                 }
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = "Aureo Player",
                     color = palette.textPrimary,

@@ -37,6 +37,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,6 +124,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -144,6 +146,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import coil.size.Scale
+import com.xanderai.lumaplayer.R
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
@@ -1515,94 +1518,16 @@ fun LiquidGlassCard(
 }
 
 @Composable
-fun LumaLogoMark(size: Dp = 32.dp) {
-    val palette = LocalLumaPalette.current
-    Canvas(modifier = Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val center = Offset(w / 2f, h / 2f)
-        val ringRadius = w * 0.44f
-
-        // Outer Liquid Glass spectral RGB halo ring
-        drawCircle(
-            brush = Brush.sweepGradient(
-                colors = listOf(
-                    Color(0xFF64E7FF),
-                    Color(0xFF4F8CFF),
-                    Color(0xFFA66BFF),
-                    Color(0xFFFF6EC7),
-                    Color(0xFF64E7FF)
-                ),
-                center = center
-            ),
-            radius = ringRadius,
-            center = center,
-            style = Stroke(width = (w * 0.065f).coerceAtLeast(1.8f))
-        )
-
-        // Subtle inner frosted disc
-        drawCircle(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.45f),
-                    palette.accentSecondary.copy(alpha = 0.12f),
-                    Color.Transparent
-                )
-            ),
-            radius = w * 0.38f,
-            center = center
-        )
-
-        // Acoustic side arcs
-        val arcStroke = (w * 0.052f).coerceAtLeast(1.4f)
-        drawArc(
-            color = Color(0xFF7BE8FF).copy(alpha = 0.90f),
-            startAngle = 148f,
-            sweepAngle = 64f,
-            useCenter = false,
-            topLeft = Offset(w * 0.17f, h * 0.23f),
-            size = Size(w * 0.22f, h * 0.54f),
-            style = Stroke(width = arcStroke, cap = StrokeCap.Round)
-        )
-        drawArc(
-            color = Color(0xFFC084FC).copy(alpha = 0.90f),
-            startAngle = -32f,
-            sweepAngle = 64f,
-            useCenter = false,
-            topLeft = Offset(w * 0.61f, h * 0.23f),
-            size = Size(w * 0.22f, h * 0.54f),
-            style = Stroke(width = arcStroke, cap = StrokeCap.Round)
-        )
-
-        // Luminous Liquid Glass play prism
-        val prismPath = Path().apply {
-            moveTo(w * 0.36f, h * 0.27f)
-            lineTo(w * 0.72f, h * 0.50f)
-            lineTo(w * 0.36f, h * 0.73f)
-            close()
-        }
-        drawPath(
-            path = prismPath,
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF8DF1FF), palette.accentPrimary, Color(0xFFB26EFF))
-            )
-        )
-        val facetPath = Path().apply {
-            moveTo(w * 0.37f, h * 0.29f)
-            lineTo(w * 0.68f, h * 0.50f)
-            lineTo(w * 0.37f, h * 0.51f)
-            close()
-        }
-        drawPath(
-            path = facetPath,
-            color = Color.White.copy(alpha = 0.28f)
-        )
-        drawPath(
-            path = prismPath,
-            color = Color.White.copy(alpha = 0.84f),
-            style = Stroke(width = (w * 0.042f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
-        )
-    }
+fun LumaLogoMark(
+    size: Dp = 32.dp,
+    modifier: Modifier = Modifier
+) {
+    Image(
+        painter = painterResource(id = R.drawable.aureo_logo_official),
+        contentDescription = "Aureo Player",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
 }
 
 private val FallbackArtPalettes = listOf(

@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -79,7 +80,8 @@ fun YouTubeScreen(
     repository: YouTubeRepository,
     initialQuery: String? = null,
     onBack: () -> Unit,
-    onOpenVideo: (String) -> Unit
+    onOpenVideo: (String) -> Unit,
+    onOpenDownloader: (String?) -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
     val haptics = rememberLumaHaptics()
@@ -152,6 +154,20 @@ fun YouTubeScreen(
                     color = palette.textMuted,
                     fontSize = 12.sp,
                     maxLines = 1
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.tick()
+                    val candidate = searchInput.text.trim()
+                        .takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) || it.contains("youtu", true) }
+                    onOpenDownloader(candidate)
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = "Abrir Aureo Downloader",
+                    tint = palette.accentSecondary
                 )
             }
             YouTubeRefreshButton(
@@ -257,6 +273,11 @@ fun YouTubeScreen(
                 repository.selectVideo(item)
                 onOpenVideo(item.videoId)
             },
+            onSendToDownloader = { item ->
+                haptics.tick()
+                repository.selectVideo(item)
+                onOpenDownloader("https://www.youtube.com/watch?v=${item.videoId}")
+            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -290,6 +311,7 @@ private fun YouTubeResultsSection(
     apiConfigured: Boolean,
     onSelectRecent: (String) -> Unit,
     onOpenVideo: (YouTubeVideoItem) -> Unit,
+    onSendToDownloader: (YouTubeVideoItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLumaPalette.current
@@ -448,7 +470,8 @@ private fun YouTubeResultsSection(
                         ) { item ->
                             YouTubeResultCard(
                                 item = item,
-                                onClick = { onOpenVideo(item) }
+                                onClick = { onOpenVideo(item) },
+                                onDownloadClick = { onSendToDownloader(item) }
                             )
                         }
 
@@ -524,7 +547,8 @@ private fun YouTubeResultsSection(
 @Composable
 private fun YouTubeResultCard(
     item: YouTubeVideoItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDownloadClick: () -> Unit
 ) {
     val palette = LocalLumaPalette.current
     val context = LocalContext.current
@@ -607,40 +631,60 @@ private fun YouTubeResultCard(
                 }
             }
 
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = item.title,
-                    color = palette.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 20.sp
-                )
-                Text(
-                    text = item.channelTitle.ifBlank { "Canal de YouTube" },
-                    color = palette.accentSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val metaParts = buildList {
-                    if (item.viewCountLabel.isNotBlank()) add(item.viewCountLabel)
-                    if (item.publishedLabel.isNotBlank()) add(item.publishedLabel)
-                }
-                if (metaParts.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        text = metaParts.joinToString(" · "),
-                        color = palette.textMuted,
-                        fontSize = 12.sp,
+                        text = item.title,
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        text = item.channelTitle.ifBlank { "Canal de YouTube" },
+                        color = palette.accentSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    val metaParts = buildList {
+                        if (item.viewCountLabel.isNotBlank()) add(item.viewCountLabel)
+                        if (item.publishedLabel.isNotBlank()) add(item.publishedLabel)
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" · "),
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDownloadClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.55f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Analizar en Aureo Downloader",
+                        tint = palette.accentSecondary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }

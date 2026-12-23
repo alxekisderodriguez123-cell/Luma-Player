@@ -6,19 +6,23 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -157,8 +161,7 @@ internal fun BackgroundGalleryDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
                 ) {
                     BackgroundGalleryHeader(
                         canResetToDefault = !isDefaultActive,
@@ -592,161 +595,199 @@ private fun BackgroundPreviewOverlay(
             )
         }
 
-        // Discreet Aureo Player Liquid Glass mock overlay to preview legibility in context
-        if (showInterfaceMock) {
-            PreviewInterfaceMock(
-                settingsAccent = settingsAccent,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(top = 64.dp, bottom = 104.dp, start = 18.dp, end = 18.dp)
-            )
-        }
-
-        // Top controls bar
-        Row(
+        // Subtle edge-to-edge top & bottom scrims extending seamlessly under system bars
+        Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .height(104.dp)
                 .background(
                     Brush.verticalGradient(
                         listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent)
                     )
                 )
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = {
-                haptics.tick()
-                onBack()
-            }) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Volver a la galería",
-                    tint = Color.White
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    color = Color.White,
-                    fontSize = 16.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (item.category == PresetBackgroundCategory.ANIMATED) {
-                        "Vista previa animada en bucle"
-                    } else {
-                        "Vista previa estática"
-                    },
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 11.5.sp
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .padding(end = 10.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                    .clickable {
-                        haptics.tick()
-                        showInterfaceMock = !showInterfaceMock
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = if (showInterfaceMock) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = if (showInterfaceMock) "Ver fondo" else "Ver interfaz",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-
-        // Bottom discrete action strip
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .height(128.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.76f))
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
                     )
                 )
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+        )
+
+        // Foreground layout strictly bounded inside WindowInsets.safeDrawing so controls
+        // NEVER get clipped or pushed off-screen across resolutions, cutouts, or nav modes.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
+            // Top controls bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(Color(0xFF0E1B24).copy(alpha = 0.76f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable {
-                            haptics.tick()
-                            onBack()
-                        }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Volver",
-                        color = Color.White,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium
+                IconButton(onClick = {
+                    haptics.tick()
+                    onBack()
+                }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Volver a la galería",
+                        tint = Color.White
                     )
                 }
-
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        color = Color.White,
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (item.category == PresetBackgroundCategory.ANIMATED) {
+                            "Vista previa animada en bucle"
+                        } else {
+                            "Vista previa estática"
+                        },
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(
                     modifier = Modifier
-                        .weight(1.3f)
+                        .padding(end = 8.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (isApplied) Color.White.copy(alpha = 0.14f)
-                            else settingsAccent
-                        )
-                        .clickable(enabled = !isApplied) { onApply() }
-                        .padding(vertical = 11.dp),
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .clickable {
+                            haptics.tick()
+                            showInterfaceMock = !showInterfaceMock
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (isApplied) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = settingsAccent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    Text(
-                        text = if (isApplied) "Fondo aplicado" else "Aplicar fondo",
-                        color = if (isApplied) Color.White else Color(0xFF06131B),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                    Icon(
+                        imageVector = if (showInterfaceMock) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
                     )
+                    Text(
+                        text = if (showInterfaceMock) "Ver fondo" else "Ver interfaz",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Flexible middle showcase zone: wallpaper stays protagonist, mock adapts safely
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val compactHeight = maxHeight < 360.dp
+                if (showInterfaceMock) {
+                    PreviewInterfaceMock(
+                        settingsAccent = settingsAccent,
+                        compact = compactHeight,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                horizontal = 18.dp,
+                                vertical = if (compactHeight) 8.dp else 14.dp
+                            )
+                    )
+                }
+            }
+
+            // Bottom action strip anchored safely above navigation bar / gesture pill
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0E1B24).copy(alpha = 0.80f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .clickable {
+                                haptics.tick()
+                                onBack()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Volver",
+                            color = Color.White,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .heightIn(min = 44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isApplied) Color.White.copy(alpha = 0.14f)
+                                else settingsAccent
+                            )
+                            .clickable(enabled = !isApplied) { onApply() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (isApplied) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = settingsAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = if (isApplied) "Fondo aplicado" else "Aplicar fondo",
+                            color = if (isApplied) Color.White else Color(0xFF06131B),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -756,19 +797,25 @@ private fun BackgroundPreviewOverlay(
 @Composable
 private fun PreviewInterfaceMock(
     settingsAccent: Color,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = "Aureo Player",
-                color = Color.White.copy(alpha = 0.94f),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
+        Column(
+            modifier = Modifier.widthIn(max = 520.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+        ) {
+            if (!compact) {
+                Text(
+                    text = "Aureo Player",
+                    color = Color.White.copy(alpha = 0.94f),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
             // Sample Liquid Glass card showing contrast & translucency
             Row(
@@ -777,13 +824,13 @@ private fun PreviewInterfaceMock(
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xFF152933).copy(alpha = 0.36f))
                     .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(20.dp))
-                    .padding(14.dp),
+                    .padding(if (compact) 10.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(if (compact) 40.dp else 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             Brush.linearGradient(
@@ -796,7 +843,7 @@ private fun PreviewInterfaceMock(
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compact) 19.dp else 22.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -804,12 +851,13 @@ private fun PreviewInterfaceMock(
                         text = "Reproducción actual",
                         color = settingsAccent,
                         fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                     Text(
                         text = "Vista previa Liquid Glass",
                         color = Color.White,
-                        fontSize = 14.sp,
+                        fontSize = if (compact) 13.sp else 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -817,12 +865,13 @@ private fun PreviewInterfaceMock(
                     Text(
                         text = "Aureo Player",
                         color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 11.5.sp
+                        fontSize = 11.5.sp,
+                        maxLines = 1
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(if (compact) 32.dp else 36.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
@@ -831,57 +880,64 @@ private fun PreviewInterfaceMock(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (compact) 18.dp else 20.dp)
                     )
                 }
             }
         }
 
         // Bottom mini-player + navigation bar silhouette
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF152933).copy(alpha = 0.42f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
+        Column(
+            modifier = Modifier.widthIn(max = 520.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
+        ) {
+            if (!compact) {
+                Row(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(settingsAccent.copy(alpha = 0.35f)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF152933).copy(alpha = 0.42f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(settingsAccent.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LibraryMusic,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tu biblioteca",
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Cristal y legibilidad en vivo",
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 10.5.sp,
+                            maxLines = 1
+                        )
+                    }
                     Icon(
-                        imageVector = Icons.Rounded.LibraryMusic,
+                        imageVector = Icons.Rounded.SkipNext,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Tu biblioteca",
-                        color = Color.White,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Cristal y legibilidad en vivo",
-                        color = Color.White.copy(alpha = 0.68f),
-                        fontSize = 10.5.sp
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(20.dp)
-                )
             }
 
             Row(
@@ -890,7 +946,7 @@ private fun PreviewInterfaceMock(
                     .clip(CircleShape)
                     .background(Color(0xFF0A161E).copy(alpha = 0.56f))
                     .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = if (compact) 6.dp else 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {

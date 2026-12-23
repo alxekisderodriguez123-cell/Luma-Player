@@ -102,6 +102,7 @@ import com.xanderai.lumaplayer.ui.screens.AudioTechInfoDialog
 import com.xanderai.lumaplayer.ui.screens.AudiobookBookmarksDialog
 import com.xanderai.lumaplayer.ui.screens.BatchMetadataEditorDialog
 import com.xanderai.lumaplayer.ui.screens.EqualizerScreen
+import com.xanderai.lumaplayer.ui.screens.DownloaderScreen
 import com.xanderai.lumaplayer.ui.screens.ExpandedPlayerScreen
 import com.xanderai.lumaplayer.ui.screens.HomeLayoutCustomizerDialog
 import com.xanderai.lumaplayer.ui.screens.HomeScreen
@@ -674,6 +675,19 @@ fun LumaNavHost(
         }
     }
 
+    val openDownloader: (String?, String?) -> Unit = { url, contextTitle ->
+        val cleanUrl = url?.trim().orEmpty()
+        val cleanTitle = contextTitle?.trim().orEmpty()
+        val params = buildList {
+            if (cleanUrl.isNotEmpty()) add("url=${Uri.encode(cleanUrl)}")
+            if (cleanTitle.isNotEmpty()) add("contextTitle=${Uri.encode(cleanTitle)}")
+        }
+        val route = if (params.isEmpty()) "downloader" else "downloader?${params.joinToString("&")}"
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
+
     val isFullscreenVideoRoute = currentRoute == "video_player" || currentRoute?.startsWith("youtube_player") == true
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -878,6 +892,7 @@ fun LumaNavHost(
                                 onNavigateEqualizer = { navController.navigate("equalizer") },
                                 onNavigateSettings = { selectMainTab(BottomNavTab.SETTINGS) },
                                 onNavigateYouTube = { openYouTubeSearch(null) },
+                                onNavigateDownloader = { openDownloader(null, null) },
                                 onOpenPlayer = {
                                     if (playbackState.currentKind == MediaKind.VIDEO && !playbackState.videoMinimizedToAudio) {
                                         navController.navigate("video_player")
@@ -1546,6 +1561,9 @@ fun LumaNavHost(
                             onPauseAndBack = {
                                 app.playbackController.pauseVideoOnExit()
                                 navController.popBackStack()
+                            },
+                            onOpenDownloader = { sourceUrl, contextTitle ->
+                                openDownloader(sourceUrl, contextTitle)
                             }
                         )
                     }
@@ -1652,6 +1670,9 @@ fun LumaNavHost(
                             onBack = { navController.popBackStack() },
                             onOpenVideo = { videoId ->
                                 navController.navigate("youtube_player/${Uri.encode(videoId)}")
+                            },
+                            onOpenDownloader = { url ->
+                                openDownloader(url, null)
                             }
                         )
                     }
@@ -1684,6 +1705,37 @@ fun LumaNavHost(
                                         listenedMs = listenedMs
                                     )
                                 }
+                            },
+                            onOpenDownloader = { url ->
+                                openDownloader(url, selectedVideo?.title)
+                            }
+                        )
+                    }
+
+                    composable(
+                        route = "downloader?url={url}&contextTitle={contextTitle}",
+                        arguments = listOf(
+                            navArgument("url") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument("contextTitle") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val initialUrl = backStackEntry.arguments?.getString("url")
+                        val contextTitle = backStackEntry.arguments?.getString("contextTitle")
+                        DownloaderScreen(
+                            manager = app.downloaderManager,
+                            initialUrl = initialUrl,
+                            contextTitle = contextTitle,
+                            onBack = { navController.popBackStack() },
+                            onOpenYouTubeVideo = { videoId ->
+                                navController.navigate("youtube_player/${Uri.encode(videoId)}")
                             }
                         )
                     }

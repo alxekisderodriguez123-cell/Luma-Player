@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Label
@@ -133,6 +134,7 @@ fun HomeScreen(
     onNavigateEqualizer: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateYouTube: () -> Unit = {},
+    onNavigateDownloader: () -> Unit = {},
     onOpenPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onPlayTracks: (List<AudioTrack>, Int) -> Unit,
@@ -240,7 +242,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LumaLogoMark(size = 28.dp)
+                    LumaLogoMark(size = 34.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Aureo Player",
@@ -298,7 +300,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LumaLogoMark(size = 26.dp)
+                    LumaLogoMark(size = 32.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Aureo Player",
@@ -590,48 +592,104 @@ fun HomeScreen(
             }
         }
 
-        // YouTube Online Search & Playback Card
+        // YouTube & Aureo Downloader Side-by-Side Entry Cards (zero extra vertical height)
         item(key = "home_youtube_card", contentType = "youtube_entry") {
-            LiquidGlassCard(
-                cornerRadius = 18.dp,
-                tier = LumaGlassTier.ROW,
-                onClick = {
-                    haptics.tick()
-                    onNavigateYouTube()
-                },
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                LiquidGlassCard(
+                    cornerRadius = 18.dp,
+                    tier = LumaGlassTier.ROW,
+                    onClick = {
+                        haptics.tick()
+                        onNavigateYouTube()
+                    },
+                    modifier = Modifier.weight(1.3f)
                 ) {
-                    YouTubeLogoBadge(width = 34.dp, height = 24.dp)
-                    Spacer(modifier = Modifier.width(13.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "YouTube",
-                            color = palette.textPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Buscar y reproducir música y vídeos online",
-                            color = palette.textSecondary,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        YouTubeLogoBadge(width = 30.dp, height = 21.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "YouTube",
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "Buscar y ver online",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Abrir YouTube",
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "Abrir YouTube",
-                        tint = palette.textMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
+                }
+
+                LiquidGlassCard(
+                    cornerRadius = 18.dp,
+                    tier = LumaGlassTier.ROW,
+                    onClick = {
+                        haptics.tick()
+                        onNavigateDownloader()
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(homeAccent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = homeAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Descargas",
+                                color = palette.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Por enlace",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
