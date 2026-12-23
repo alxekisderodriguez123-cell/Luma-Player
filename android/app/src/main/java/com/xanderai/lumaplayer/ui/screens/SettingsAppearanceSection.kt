@@ -1,0 +1,576 @@
+package com.xanderai.lumaplayer.ui.screens
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.videoFrameMillis
+import com.xanderai.lumaplayer.data.model.AccentPreset
+import com.xanderai.lumaplayer.data.model.CustomBackgroundType
+import com.xanderai.lumaplayer.data.model.LiquidGlassMode
+import com.xanderai.lumaplayer.data.model.ThemeMode
+import com.xanderai.lumaplayer.data.preferences.AppSettings
+import com.xanderai.lumaplayer.ui.components.LumaHapticsController
+import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
+import java.io.File
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SettingsAppearanceSection(
+    settings: AppSettings,
+    highlightedTargetKey: String?,
+    requesterFor: (String) -> BringIntoViewRequester,
+    subtleDividerColor: Color,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onPickCustomBackgroundClick: () -> Unit,
+    onRemoveCustomBackground: () -> Unit,
+    onSetBackgroundBlur: (Float) -> Unit,
+    onSetBackgroundDim: (Float) -> Unit,
+    onSetBackgroundBrightness: (Float) -> Unit,
+    onSetLiquidGlassMode: (LiquidGlassMode) -> Unit,
+    onSetCardTransparency: (Float) -> Unit,
+    onSetGlassBlurLevel: (Float) -> Unit,
+    onSetAccentPreset: (AccentPreset) -> Unit,
+    onRestoreDefaultAppearance: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val highlightAppearance = highlightedTargetKey == "sec_appearance"
+    val highlightBg = highlightedTargetKey == "row_custom_bg"
+
+    SectionLabel("Apariencia")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requesterFor("sec_appearance"))
+            .settingsSectionHighlight(highlightAppearance, settingsAccent, 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SettingsThemeSelectorRow(
+            selectedTheme = settings.themeMode,
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            haptics = haptics,
+            onSetThemeMode = onSetThemeMode
+        )
+
+        SettingsCustomBackgroundBlock(
+            customBackgroundPath = settings.customBackgroundPath,
+            customBackgroundType = settings.customBackgroundType,
+            highlightBg = highlightBg,
+            bringIntoViewRequester = requesterFor("row_custom_bg"),
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            settingsAccent = settingsAccent,
+            haptics = haptics,
+            onPickClick = onPickCustomBackgroundClick,
+            onRemoveClick = onRemoveCustomBackground
+        )
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+        SettingsBackgroundSlidersBlock(
+            backgroundBlur = settings.backgroundBlur,
+            backgroundDim = settings.backgroundDim,
+            backgroundBrightness = settings.backgroundBrightness,
+            onSetBackgroundBlur = onSetBackgroundBlur,
+            onSetBackgroundDim = onSetBackgroundDim,
+            onSetBackgroundBrightness = onSetBackgroundBrightness
+        )
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+        SettingsLiquidGlassQualityBlock(
+            liquidGlassMode = settings.liquidGlassMode,
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            subtleDividerColor = subtleDividerColor,
+            settingsAccent = settingsAccent,
+            haptics = haptics,
+            onSetLiquidGlassMode = onSetLiquidGlassMode
+        )
+
+        SettingsSliderRow(
+            label = "Opacidad de tarjetas cristal",
+            valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
+            value = settings.cardTransparency,
+            valueRange = 0.15f..1f,
+            onValueChange = onSetCardTransparency
+        )
+
+        SettingsSliderRow(
+            label = "Desenfoque del cristal",
+            valueLabel = if (settings.liquidGlassMode == LiquidGlassMode.FULL || settings.liquidGlassMode == LiquidGlassMode.BALANCED) {
+                "${(settings.glassBlurLevel * 100).toInt()}%"
+            } else {
+                "Inactivo"
+            },
+            value = settings.glassBlurLevel,
+            valueRange = 0f..1f,
+            onValueChange = onSetGlassBlurLevel
+        )
+
+        SettingsAccentColorsBlock(
+            selectedPreset = settings.accentPreset,
+            haptics = haptics,
+            onSetAccentPreset = onSetAccentPreset
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(pillContainerBg)
+                .border(1.dp, pillContainerBorder, CircleShape)
+                .clickable {
+                    haptics.impact()
+                    onRestoreDefaultAppearance()
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Rounded.Restore, contentDescription = null, tint = settingsAccent, modifier = Modifier.size(17.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Restaurar apariencia predeterminada",
+                color = palette.textPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsThemeSelectorRow(
+    selectedTheme: ThemeMode,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    haptics: LumaHapticsController,
+    onSetThemeMode: (ThemeMode) -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(
+            text = "Tema de la aplicación",
+            color = palette.textPrimary,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        val themeOptions = remember {
+            listOf(
+                ThemeMode.LIGHT to "Claro",
+                ThemeMode.DARK to "Oscuro",
+                ThemeMode.AUTO to "Auto"
+            )
+        }
+        val activeBorderBrush = remember(palette.isDark, palette.accentPrimary, palette.accentSecondary) {
+            if (palette.isDark) {
+                Brush.horizontalGradient(
+                    listOf(Color(0xFF67D8BC).copy(alpha = 0.90f), Color(0xFFEBD2A0).copy(alpha = 0.85f))
+                )
+            } else {
+                Brush.horizontalGradient(
+                    listOf(palette.accentPrimary, palette.accentSecondary)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(pillContainerBg)
+                .border(1.dp, pillContainerBorder, CircleShape)
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            themeOptions.forEach { (mode, label) ->
+                val selected = selectedTheme == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                if (palette.isDark) Color(0xFF17313C).copy(alpha = 0.88f)
+                                else palette.accentPrimary.copy(alpha = 0.14f)
+                            } else Color.Transparent
+                        )
+                        .then(
+                            if (selected) Modifier.border(1.3.dp, activeBorderBrush, CircleShape)
+                            else Modifier
+                        )
+                        .clickable {
+                            haptics.tick()
+                            onSetThemeMode(mode)
+                        }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) palette.textPrimary else palette.textSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SettingsCustomBackgroundBlock(
+    customBackgroundPath: String?,
+    customBackgroundType: CustomBackgroundType,
+    highlightBg: Boolean,
+    bringIntoViewRequester: BringIntoViewRequester,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onPickClick: () -> Unit,
+    onRemoveClick: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .settingsSectionHighlight(highlightBg, settingsAccent, 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Fondo personalizado",
+            color = palette.textPrimary,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val bgFile = customBackgroundPath?.let { File(it) }?.takeIf { it.exists() }
+            val resolvedBgType = when {
+                bgFile == null -> CustomBackgroundType.NONE
+                customBackgroundType != CustomBackgroundType.NONE -> customBackgroundType
+                bgFile.extension.equals("gif", ignoreCase = true) -> CustomBackgroundType.GIF
+                bgFile.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov", "m4v") -> CustomBackgroundType.VIDEO
+                else -> CustomBackgroundType.IMAGE
+            }
+            val thumbModel = remember(context, bgFile, resolvedBgType) {
+                when {
+                    bgFile == null -> null
+                    resolvedBgType == CustomBackgroundType.VIDEO -> ImageRequest.Builder(context)
+                        .data(bgFile)
+                        .videoFrameMillis(500)
+                        .crossfade(false)
+                        .build()
+                    else -> bgFile
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (palette.isDark) Color.White.copy(alpha = 0.06f) else palette.backgroundMid)
+                    .border(1.dp, pillContainerBorder, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thumbModel != null) {
+                    AsyncImage(
+                        model = thumbModel,
+                        contentDescription = "Fondo actual",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (resolvedBgType == CustomBackgroundType.VIDEO || resolvedBgType == CustomBackgroundType.GIF) {
+                        Text(
+                            text = if (resolvedBgType == CustomBackgroundType.VIDEO) "VÍDEO" else "GIF",
+                            color = Color.White,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(2.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        )
+                    }
+                } else {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(22.dp))
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when (resolvedBgType) {
+                        CustomBackgroundType.IMAGE -> "Imagen activa"
+                        CustomBackgroundType.GIF -> "GIF animado activo"
+                        CustomBackgroundType.VIDEO -> "Vídeo en bucle activo"
+                        CustomBackgroundType.NONE -> "Fondo predeterminado"
+                    },
+                    color = palette.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Imagen, GIF o vídeo (máx. 15 MB)",
+                    color = palette.textMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(pillContainerBg)
+                    .border(1.dp, pillContainerBorder, CircleShape)
+                    .clickable {
+                        haptics.tick()
+                        onPickClick()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    tint = settingsAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (bgFile != null) "Cambiar" else "Elegir",
+                    color = settingsAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+
+            if (bgFile != null) {
+                IconButton(
+                    onClick = {
+                        haptics.impact()
+                        onRemoveClick()
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Eliminar fondo",
+                        tint = palette.danger,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsBackgroundSlidersBlock(
+    backgroundBlur: Float,
+    backgroundDim: Float,
+    backgroundBrightness: Float,
+    onSetBackgroundBlur: (Float) -> Unit,
+    onSetBackgroundDim: (Float) -> Unit,
+    onSetBackgroundBrightness: (Float) -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Ajustes del fondo",
+            color = palette.textPrimary,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        SettingsSliderRow(
+            label = "Desenfoque del fondo",
+            valueLabel = "${(backgroundBlur * 100).toInt()}%",
+            value = backgroundBlur,
+            valueRange = 0f..1f,
+            onValueChange = onSetBackgroundBlur
+        )
+        SettingsSliderRow(
+            label = "Oscurecimiento",
+            valueLabel = "${(backgroundDim * 100).toInt()}%",
+            value = backgroundDim,
+            valueRange = 0.05f..0.85f,
+            onValueChange = onSetBackgroundDim
+        )
+        SettingsSliderRow(
+            label = "Brillo del fondo",
+            valueLabel = "${(backgroundBrightness * 100).toInt()}%",
+            value = backgroundBrightness,
+            valueRange = 0.45f..1.3f,
+            onValueChange = onSetBackgroundBrightness
+        )
+    }
+}
+
+@Composable
+private fun SettingsLiquidGlassQualityBlock(
+    liquidGlassMode: LiquidGlassMode,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    subtleDividerColor: Color,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onSetLiquidGlassMode: (LiquidGlassMode) -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Calidad Liquid Glass",
+            color = palette.textPrimary,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = liquidGlassMode.subtitle,
+            color = palette.textMuted,
+            fontSize = 11.5.sp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(pillContainerBg)
+                .border(1.dp, pillContainerBorder, CircleShape)
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val modes = LiquidGlassMode.entries
+            modes.forEachIndexed { idx, mode ->
+                val selected = liquidGlassMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                if (palette.isDark) Color(0xFF173A3B).copy(alpha = 0.90f)
+                                else palette.accentPrimary.copy(alpha = 0.14f)
+                            } else Color.Transparent
+                        )
+                        .then(
+                            if (selected) Modifier.border(1.2.dp, settingsAccent.copy(alpha = 0.85f), CircleShape)
+                            else Modifier
+                        )
+                        .clickable {
+                            haptics.tick()
+                            onSetLiquidGlassMode(mode)
+                        }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = mode.label,
+                        color = if (selected) palette.textPrimary else palette.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (idx < modes.lastIndex && !selected && liquidGlassMode != modes[idx + 1]) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(14.dp)
+                            .background(subtleDividerColor)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsAccentColorsBlock(
+    selectedPreset: AccentPreset,
+    haptics: LumaHapticsController,
+    onSetAccentPreset: (AccentPreset) -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Acento de color", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            AccentPreset.entries.forEach { preset ->
+                val selected = selectedPreset == preset
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(preset.primaryHex))
+                        .border(
+                            width = if (selected) 2.5.dp else 1.dp,
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            haptics.tick()
+                            onSetAccentPreset(preset)
+                        }
+                )
+            }
+        }
+    }
+}
