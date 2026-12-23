@@ -492,10 +492,10 @@ fun HomeScreen(
                     .lumaRgbGlowBorder(
                         enabled = playbackState.currentMediaId != null && effects.effectiveLighting,
                         cornerRadius = 22.dp,
-                        borderWidth = 1.6.dp,
-                        glowSpread = 12.dp,
+                        borderWidth = 1.9.dp,
+                        glowSpread = 5.5.dp,
                         animate = playbackState.isPlaying,
-                        alphaMultiplier = if (playbackState.isPlaying) 0.96f else 0.50f
+                        alphaMultiplier = if (playbackState.isPlaying) 0.98f else 0.48f
                     ),
                 cornerRadius = 22.dp,
                 strong = true,

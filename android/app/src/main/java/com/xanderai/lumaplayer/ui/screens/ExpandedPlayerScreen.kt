@@ -744,11 +744,11 @@ fun ExpandedPlayerScreen(
                                 .lumaRgbGlowBorder(
                                     enabled = effects.effectiveLighting,
                                     cornerRadius = 30.dp,
-                                    borderWidth = 2.dp,
-                                    glowSpread = 12.dp,
+                                    borderWidth = 2.2.dp,
+                                    glowSpread = 6.dp,
                                     dynamicPalette = activeDynamic,
                                     animate = playbackState.isPlaying,
-                                    alphaMultiplier = if (playbackState.isPlaying) 0.90f else 0.45f
+                                    alphaMultiplier = if (playbackState.isPlaying) 0.96f else 0.45f
                                 )
                                 .clip(RoundedCornerShape(30.dp))
                                 .clickable(

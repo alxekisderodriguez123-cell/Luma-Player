@@ -170,8 +170,8 @@ enum class LumaGlassTier(
 ) {
     ROW(baseBlurDp = 0f, frostAlphaBoost = 0f, shadowDp = 0f),
     CARD(baseBlurDp = 18f, frostAlphaBoost = 0.04f, shadowDp = 10f),
-    DOCK(baseBlurDp = 28f, frostAlphaBoost = 0.08f, shadowDp = 16f),
-    MODAL(baseBlurDp = 34f, frostAlphaBoost = 0.12f, shadowDp = 22f)
+    DOCK(baseBlurDp = 32f, frostAlphaBoost = 0.06f, shadowDp = 16f),
+    MODAL(baseBlurDp = 36f, frostAlphaBoost = 0.10f, shadowDp = 22f)
 }
 
 class LumaHapticsController(
@@ -216,18 +216,18 @@ fun rememberLumaHaptics(): LumaHapticsController {
 }
 
 /**
- * Integrated optical luminous aura that follows each card/button's real rounded shape.
- * - API 33+ (Android 13+): Real AGSL RuntimeShader computing an organic exponential SDF light field
- *   clipped strictly inside the card silhouette with drifting multi-lobe chromatic highlights.
- * - API 26-32 fallback: Soft multi-stop radial ambient light pools clipped to RoundedCornerShape
- *   (no rigid rectangular Canvas stroke frames).
+ * Crisp animated RGB perimeter line that follows each active card's exact rounded border.
+ * - API 33+ (Android 13+): AGSL RuntimeShader computing exact rounded-rect arc-length traversal
+ *   in Google's 4 colors (#4285F4, #EA4335, #FBBC05, #34A853) with a razor-sharp thin stroke
+ *   and ultra-tight glow strictly clinging to the line (keeping the card interior pure clean glass).
+ * - API 26-32 fallback: Continuously rotating SweepGradient stroked along the rounded border.
  */
 @Composable
 fun Modifier.lumaRgbGlowBorder(
     enabled: Boolean = true,
     cornerRadius: Dp = 24.dp,
-    borderWidth: Dp = 2.dp,
-    glowSpread: Dp = 10.dp,
+    borderWidth: Dp = 1.9.dp,
+    glowSpread: Dp = 6.dp,
     dynamicPalette: DynamicArtworkPalette? = null,
     animate: Boolean = true,
     alphaMultiplier: Float = 1f
@@ -241,24 +241,17 @@ fun Modifier.lumaRgbGlowBorder(
     val isFull = glassMode == LiquidGlassMode.FULL
     val isLight = glassMode == LiquidGlassMode.LIGHT
 
-    val hasArt = dynamicPalette?.hasArtwork == true
-    val rawC0 = if (hasArt) dynamicPalette!!.secondary else lerp(palette.accentSecondary, Color(0xFF00E5FF), 0.72f)
-    val rawC1 = if (hasArt) dynamicPalette!!.primary else Color(0xFF4285F4)
-    val rawC2 = if (hasArt) dynamicPalette!!.accent else Color(0xFFC05CFF)
-    val rawC3 = if (hasArt) dynamicPalette!!.complementary else Color(0xFFFF4D8D)
-
-    val temperTarget = if (palette.isDark) Color(0xFFEAF4FF) else Color.White
-    val temperRatio = if (palette.isDark) 0.04f else 0.10f
-    val c0 by animateColorAsState(lerp(rawC0, temperTarget, temperRatio), tween(effects.duration(950)), label = "rgb_c0")
-    val c1 by animateColorAsState(lerp(rawC1, temperTarget, temperRatio * 0.7f), tween(effects.duration(950)), label = "rgb_c1")
-    val c2 by animateColorAsState(lerp(rawC2, temperTarget, temperRatio * 0.85f), tween(effects.duration(950)), label = "rgb_c2")
-    val c3 by animateColorAsState(lerp(rawC3, temperTarget, temperRatio * 0.9f), tween(effects.duration(950)), label = "rgb_c3")
+    // Iconic Google 4-color RGB perimeter spectrum
+    val cBlue = remember { Color(0xFF4285F4) }
+    val cRed = remember { Color(0xFFEA4335) }
+    val cYellow = remember { Color(0xFFFBBC05) }
+    val cGreen = remember { Color(0xFF34A853) }
 
     val shouldAnimate = animate && !isLight && effects.effectiveAnimations && !effects.batterySaverMode
     val phaseRad = if (shouldAnimate) {
-        val infiniteTransition = rememberInfiniteTransition(label = "luma_card_optical_glow")
-        val baseCycle = if (isFull) 7600f else 11200f
-        val cycleMs = (baseCycle / effects.transitionSpeed.coerceIn(0.6f, 1.5f)).toInt().coerceIn(4600, 15000)
+        val infiniteTransition = rememberInfiniteTransition(label = "luma_card_rgb_perimeter")
+        val baseCycle = if (isFull) 3100f else 4300f
+        val cycleMs = (baseCycle / effects.transitionSpeed.coerceIn(0.65f, 1.6f)).toInt().coerceIn(2200, 6200)
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
@@ -266,25 +259,35 @@ fun Modifier.lumaRgbGlowBorder(
                 animation = tween(durationMillis = cycleMs, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "card_glow_phase"
+            label = "card_rgb_phase"
         ).value
     } else {
         0.55f
     }
 
     val motionGain = when (glassMode) {
-        LiquidGlassMode.FULL -> 1.08f
-        LiquidGlassMode.BALANCED -> 0.80f
-        LiquidGlassMode.LIGHT -> 0.48f
+        LiquidGlassMode.FULL -> 1.0f
+        LiquidGlassMode.BALANCED -> 0.88f
+        LiquidGlassMode.LIGHT -> 0.62f
         LiquidGlassMode.OFF -> 0f
     }
-    val intensity = (alphaMultiplier.coerceIn(0f, 1.25f) * motionGain * (if (palette.isDark) 1.02f else 0.80f)).coerceIn(0f, 1.25f)
+    val intensity = (alphaMultiplier.coerceIn(0f, 1.25f) * motionGain * (if (palette.isDark) 1.0f else 0.86f)).coerceIn(0f, 1.15f)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     val cardGlowShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { RuntimeShader(LiquidGlassShaderSupport.CARD_OPTICAL_GLOW_AGSL) }.getOrNull()
         } else null
+    }
+    val sweepMatrix = remember { AndroidMatrix() }
+    val googleSweepColors = remember(cBlue, cRed, cYellow, cGreen) {
+        intArrayOf(
+            cBlue.toArgb(),
+            cRed.toArgb(),
+            cYellow.toArgb(),
+            cGreen.toArgb(),
+            cBlue.toArgb()
+        )
     }
 
     return this
@@ -293,7 +296,8 @@ fun Modifier.lumaRgbGlowBorder(
             val w = size.width.coerceAtLeast(1f)
             val h = size.height.coerceAtLeast(1f)
             val rPx = cornerRadius.toPx().coerceAtLeast(1f)
-            val falloffPx = glowSpread.toPx().coerceAtLeast(10f) * 1.65f
+            val linePx = borderWidth.toPx().coerceIn(1.6f, 6.5f)
+            val haloPx = glowSpread.toPx().coerceIn(linePx * 1.4f, linePx * 3.4f)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && cardGlowShader != null) {
                 val brush = ShaderBrush(cardGlowShader)
@@ -301,54 +305,53 @@ fun Modifier.lumaRgbGlowBorder(
                     drawContent()
                     cardGlowShader.setFloatUniform("uSize", w, h)
                     cardGlowShader.setFloatUniform("uRadius", rPx)
-                    cardGlowShader.setFloatUniform("uFalloff", falloffPx)
+                    cardGlowShader.setFloatUniform("uLineWidth", linePx)
+                    cardGlowShader.setFloatUniform("uHaloWidth", haloPx)
                     cardGlowShader.setFloatUniform("uPhase", phaseRad)
                     cardGlowShader.setFloatUniform("uIntensity", intensity)
-                    cardGlowShader.setFloatUniform("uC0", c0.red, c0.green, c0.blue)
-                    cardGlowShader.setFloatUniform("uC1", c1.red, c1.green, c1.blue)
-                    cardGlowShader.setFloatUniform("uC2", c2.red, c2.green, c2.blue)
-                    cardGlowShader.setFloatUniform("uC3", c3.red, c3.green, c3.blue)
+                    cardGlowShader.setFloatUniform("uC0", cBlue.red, cBlue.green, cBlue.blue)
+                    cardGlowShader.setFloatUniform("uC1", cRed.red, cRed.green, cRed.blue)
+                    cardGlowShader.setFloatUniform("uC2", cYellow.red, cYellow.green, cYellow.blue)
+                    cardGlowShader.setFloatUniform("uC3", cGreen.red, cGreen.green, cGreen.blue)
                     drawRect(brush = brush)
                 }
             } else {
-                // Pre-API 33 fallback: organic overlapping radial light blooms clipped inside the rounded card
+                // Pre-API 33 fallback: crisp rotating SweepGradient stroked strictly along the rounded perimeter
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val sweepShader = AndroidSweepGradient(
+                    cx,
+                    cy,
+                    googleSweepColors,
+                    floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+                )
+                val strokeBrush = ShaderBrush(sweepShader)
+                val inset = linePx * 0.55f
+                val cr = CornerRadius((rPx - inset).coerceAtLeast(1f), (rPx - inset).coerceAtLeast(1f))
+                val drawSize = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f))
+                val haloStroke = Stroke(width = (linePx * 2.4f).coerceAtMost(haloPx))
+                val coreStroke = Stroke(width = linePx)
                 onDrawWithContent {
                     drawContent()
-                    val cx = w * 0.5f
-                    val cy = h * 0.5f
-                    val orbitX = w * 0.46f
-                    val orbitY = h * 0.44f
-                    val r0 = (minOf(w, h) * 0.92f).coerceAtLeast(88f)
-                    val bloomA = (0.38f * intensity).coerceIn(0f, 0.62f)
-
-                    val p0 = Offset(cx + cos(phaseRad) * orbitX, cy + sin(phaseRad) * orbitY)
-                    val p1 = Offset(cx + cos(phaseRad + 1.57f) * orbitX, cy + sin(phaseRad + 1.57f) * orbitY)
-                    val p2 = Offset(cx + cos(phaseRad + 3.14f) * orbitX, cy + sin(phaseRad + 3.14f) * orbitY)
-                    val p3 = Offset(cx + cos(phaseRad + 4.71f) * orbitX, cy + sin(phaseRad + 4.71f) * orbitY)
-
-                    val pools = listOf(
-                        Triple(c0, p0, 1.0f),
-                        Triple(c1, p1, 0.94f),
-                        Triple(c2, p2, 0.90f),
-                        Triple(c3, p3, 0.86f)
+                    val degrees = Math.toDegrees(phaseRad.toDouble()).toFloat()
+                    sweepMatrix.setRotate(degrees, cx, cy)
+                    sweepShader.setLocalMatrix(sweepMatrix)
+                    drawRoundRect(
+                        brush = strokeBrush,
+                        topLeft = Offset(inset, inset),
+                        size = drawSize,
+                        cornerRadius = cr,
+                        alpha = (0.28f * intensity).coerceIn(0f, 0.42f),
+                        style = haloStroke
                     )
-                    pools.forEach { (col, center, mul) ->
-                        val a = (bloomA * mul).coerceIn(0f, 0.62f)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colorStops = arrayOf(
-                                    0.0f to col.copy(alpha = a),
-                                    0.42f to col.copy(alpha = a * 0.48f),
-                                    0.78f to col.copy(alpha = a * 0.12f),
-                                    1.0f to Color.Transparent
-                                ),
-                                center = center,
-                                radius = r0
-                            ),
-                            radius = r0,
-                            center = center
-                        )
-                    }
+                    drawRoundRect(
+                        brush = strokeBrush,
+                        topLeft = Offset(inset, inset),
+                        size = drawSize,
+                        cornerRadius = cr,
+                        alpha = (0.94f * intensity).coerceIn(0f, 1f),
+                        style = coreStroke
+                    )
                 }
             }
         }
@@ -894,13 +897,15 @@ private fun AnimatedGifBackground(
  */
 private object LiquidGlassShaderSupport {
     /**
-     * Integrated per-card optical glow shader (API 33+).
-     * Renders diffused light strictly inside each card's real rounded silhouette with zero rectangular frame.
+     * Thin animated perimeter Google-RGB shader (API 33+).
+     * Traces exact rounded-rectangle arc length with a crisp core line and ultra-tight halo
+     * so >90% of the card interior remains pure, unobstructed glass.
      */
     const val CARD_OPTICAL_GLOW_AGSL = """
         uniform float2 uSize;
         uniform float uRadius;
-        uniform float uFalloff;
+        uniform float uLineWidth;
+        uniform float uHaloWidth;
         uniform float uPhase;
         uniform float uIntensity;
         uniform float3 uC0;
@@ -913,33 +918,75 @@ private object LiquidGlassShaderSupport {
             return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
         }
 
+        float roundBoxPerimeterParam(float2 p, float2 halfSize, float r) {
+            float hx = max(halfSize.x - r, 0.0);
+            float hy = max(halfSize.y - r, 0.0);
+            float arc = 1.5707963 * r;
+            float perim = 4.0 * hx + 4.0 * hy + 4.0 * arc;
+            if (perim <= 0.001) return 0.0;
+
+            float ex = abs(p.x) - hx;
+            float ey = abs(p.y) - hy;
+            float s = 0.0;
+
+            if (ex > 0.0 && ey > 0.0) {
+                if (p.x >= 0.0 && p.y < 0.0) {
+                    float a = atan(p.y + hy, p.x - hx);
+                    s = 2.0 * hx + (a + 1.5707963) * r;
+                } else if (p.x >= 0.0 && p.y >= 0.0) {
+                    float a = atan(p.y - hy, p.x - hx);
+                    s = 2.0 * hx + arc + 2.0 * hy + a * r;
+                } else if (p.x < 0.0 && p.y >= 0.0) {
+                    float a = atan(p.y - hy, p.x + hx);
+                    s = 4.0 * hx + 2.0 * arc + 2.0 * hy + (a - 1.5707963) * r;
+                } else {
+                    float a = atan(p.y + hy, p.x + hx);
+                    s = 4.0 * hx + 3.0 * arc + 4.0 * hy + (a + 3.1415926) * r;
+                }
+            } else if (ex > ey) {
+                if (p.x >= 0.0) {
+                    s = 2.0 * hx + arc + clamp(p.y + hy, 0.0, 2.0 * hy);
+                } else {
+                    s = 4.0 * hx + 3.0 * arc + 2.0 * hy + clamp(hy - p.y, 0.0, 2.0 * hy);
+                }
+            } else {
+                if (p.y < 0.0) {
+                    s = clamp(p.x + hx, 0.0, 2.0 * hx);
+                } else {
+                    s = 2.0 * hx + 2.0 * arc + 2.0 * hy + clamp(hx - p.x, 0.0, 2.0 * hx);
+                }
+            }
+            return fract(s / perim);
+        }
+
         half4 main(float2 fragCoord) {
             float2 halfSize = max(uSize * 0.5, float2(1.0));
             float2 p = fragCoord - halfSize;
             float r = clamp(uRadius, 1.0, min(halfSize.x, halfSize.y));
             float dist = sdRoundBox(p, halfSize, r);
-            float depth = max(-dist, 0.0);
 
-            float ang = atan(p.y / max(halfSize.y, 1.0), p.x / max(halfSize.x, 1.0));
-            float lobe = 0.52 + 0.48 * sin(ang * 2.0 - uPhase);
-            float gleam = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 2.5);
-            float gleam2 = pow(max(0.5 + 0.5 * cos(ang - uPhase + 2.55), 0.0), 2.9);
+            // Center line just inside the rounded boundary so it stays razor crisp after shape clipping
+            float lineDist = abs(dist + uLineWidth * 0.58);
+            float core = smoothstep(uLineWidth * 0.92, uLineWidth * 0.12, lineDist);
+            float tightHalo = exp(-lineDist / max(uHaloWidth * 0.42, 1.8)) * 0.34;
+            float hardCut = smoothstep(max(uHaloWidth * 1.45, uLineWidth * 4.2), max(uHaloWidth * 0.35, uLineWidth * 1.6), lineDist);
+            float alpha = clamp((core * 0.95 + tightHalo * hardCut) * uIntensity, 0.0, 0.98);
+            if (alpha <= 0.002) {
+                return half4(half(0.0));
+            }
 
-            // Rich organic inward optical diffusion + velvety mid-rim glow (never a harsh rectangular LED stripe)
-            float diffuseIn = exp(-depth / max(uFalloff * (0.82 + 0.52 * lobe), 10.0));
-            float midAura = exp(-depth / max(uFalloff * 0.28, 5.5));
-            float edgeSheen = exp(-depth * 0.24);
-
-            float s0 = pow(max(0.5 + 0.5 * cos(ang - uPhase), 0.0), 1.65);
-            float s1 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 1.5707963), 0.0), 1.65);
-            float s2 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 3.1415926), 0.0), 1.65);
-            float s3 = pow(max(0.5 + 0.5 * cos(ang - uPhase - 4.7123890), 0.0), 1.65);
+            float t = roundBoxPerimeterParam(p, halfSize, r);
+            float ang = t * 6.2831853 - uPhase;
+            float s0 = pow(max(0.5 + 0.5 * cos(ang), 0.0), 2.1);
+            float s1 = pow(max(0.5 + 0.5 * cos(ang - 1.5707963), 0.0), 2.1);
+            float s2 = pow(max(0.5 + 0.5 * cos(ang - 3.1415926), 0.0), 2.1);
+            float s3 = pow(max(0.5 + 0.5 * cos(ang - 4.7123890), 0.0), 2.1);
             float wSum = max(s0 + s1 + s2 + s3, 0.001);
             float3 col = (uC0 * s0 + uC1 * s1 + uC2 * s2 + uC3 * s3) / wSum;
 
-            float alpha = (diffuseIn * 0.40 * (0.76 + 0.48 * lobe) + midAura * (0.34 + 0.28 * gleam) + edgeSheen * 0.16 * gleam2) * uIntensity;
-            alpha = clamp(alpha, 0.0, 0.78);
-            float3 outRgb = mix(col, float3(1.0), edgeSheen * gleam * 0.20);
+            // Delicate specular highlight traveling along the crisp RGB filament
+            float spark = pow(max(0.5 + 0.5 * cos(ang * 2.0), 0.0), 6.0) * core * 0.24;
+            float3 outRgb = mix(col, float3(1.0), spark);
             return half4(half3(clamp(outRgb * alpha, float3(0.0), float3(1.0))), half(alpha));
         }
     """
@@ -1290,7 +1337,7 @@ fun LiquidGlassCard(
                         if (glassRenderEffect != null) {
                             Modifier.graphicsLayer {
                                 renderEffect = glassRenderEffect
-                                clip = false
+                                clip = true
                             }
                         } else {
                             Modifier.blur(blurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
@@ -1569,11 +1616,11 @@ fun MiniPlayerBar(
             .lumaRgbGlowBorder(
                 enabled = true,
                 cornerRadius = 20.dp,
-                borderWidth = 1.4.dp,
-                glowSpread = 12.dp,
+                borderWidth = 1.8.dp,
+                glowSpread = 5.5.dp,
                 dynamicPalette = dynamicPalette,
                 animate = playbackState.isPlaying,
-                alphaMultiplier = if (playbackState.isPlaying) 0.90f else 0.45f
+                alphaMultiplier = if (playbackState.isPlaying) 0.96f else 0.40f
             )
     ) {
         LiquidGlassCard(
@@ -1842,105 +1889,189 @@ fun LiquidGlassBottomNav(
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
     val haptics = rememberLumaHaptics()
+    val density = LocalDensity.current
     val tabs = BottomNavTab.entries
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val activeTint = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val inactiveTint = if (palette.isDark) Color(0xFF9FB4BA) else palette.textSecondary.copy(alpha = 0.85f)
 
-    LiquidGlassCard(
+    val glassMode = effects.effectiveGlassMode
+    val isOff = glassMode == LiquidGlassMode.OFF
+    val isLight = glassMode == LiquidGlassMode.LIGHT
+    val isFull = glassMode == LiquidGlassMode.FULL
+    val contentLayer = if (!isOff && !isLight) {
+        LocalLumaContentLayer.current ?: LocalLumaBackdropLayer.current
+    } else null
+    val blurDp = remember(effects.effectiveBlurLevel) {
+        (LumaGlassTier.DOCK.baseBlurDp * effects.effectiveBlurLevel).coerceAtLeast(0f)
+    }
+    val canRealBlur = contentLayer != null &&
+        !isOff && !isLight &&
+        blurDp >= 1f &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    var rootPosX by remember { mutableFloatStateOf(0f) }
+    var rootPosY by remember { mutableFloatStateOf(0f) }
+    var barWidthPx by remember { mutableFloatStateOf(0f) }
+    var barHeightPx by remember { mutableFloatStateOf(0f) }
+    val blurPx = with(density) { blurDp.dp.toPx() }
+
+    val dockRenderEffect = remember(canRealBlur, blurPx, barWidthPx, barHeightPx, isFull) {
+        if (!canRealBlur) null
+        else LiquidGlassShaderSupport.buildComposeRenderEffect(
+            blurPx = blurPx,
+            widthPx = barWidthPx,
+            heightPx = barHeightPx,
+            radiusPx = 4f,
+            enableRefraction = false
+        )
+    }
+
+    val dockVeilBrush = remember(palette.isDark, glassMode, canRealBlur) {
+        if (isOff) {
+            val solid = if (palette.isDark) Color(0xFF0A1820) else Color(0xFFF3F8FA)
+            Brush.verticalGradient(listOf(solid, solid))
+        } else if (palette.isDark) {
+            val topA = if (canRealBlur) (if (isFull) 0.56f else 0.66f) else 0.84f
+            val botA = if (canRealBlur) (if (isFull) 0.70f else 0.78f) else 0.92f
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF0D202A).copy(alpha = topA),
+                    Color(0xFF07131B).copy(alpha = botA)
+                )
+            )
+        } else {
+            val topA = if (canRealBlur) (if (isFull) 0.64f else 0.74f) else 0.88f
+            val botA = if (canRealBlur) (if (isFull) 0.76f else 0.84f) else 0.94f
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = topA),
+                    Color(0xFFEAF3F6).copy(alpha = botA)
+                )
+            )
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        cornerRadius = 24.dp,
-        strong = true,
-        tier = LumaGlassTier.DOCK,
-        useContentBackdrop = true
+            .then(
+                if (canRealBlur) {
+                    Modifier.onGloballyPositioned { coords ->
+                        val p = coords.positionInRoot()
+                        if (rootPosX != p.x) rootPosX = p.x
+                        if (rootPosY != p.y) rootPosY = p.y
+                        val w = coords.size.width.toFloat()
+                        val h = coords.size.height.toFloat()
+                        if (barWidthPx != w) barWidthPx = w
+                        if (barHeightPx != h) barHeightPx = h
+                    }
+                } else Modifier
+            )
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
     ) {
-        BoxWithConstraints(
+        // Real hardware-blurred live scrolling content + wallpaper behind the dock
+        if (canRealBlur && contentLayer != null) {
+            Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(
+                        if (dockRenderEffect != null) {
+                            Modifier.graphicsLayer {
+                                renderEffect = dockRenderEffect
+                                clip = true
+                            }
+                        } else {
+                            Modifier.blur(blurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        }
+                    )
+            ) {
+                if (contentLayer.size.width > 0 && contentLayer.size.height > 0) {
+                    translate(left = -rootPosX, top = -rootPosY) {
+                        drawLayer(contentLayer)
+                    }
+                }
+            }
+        }
+
+        // Translucent dark teal-slate frosted veil + crisp top specular hairline
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(dockVeilBrush)
+        )
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 5.dp)
-        ) {
-            val tabWidth = maxWidth / tabs.size
-            val indicatorOffsetState = animateDpAsState(
-                targetValue = tabWidth * selectedIndex,
-                animationSpec = if (effects.effectiveAnimations) {
-                    spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                } else tween(1),
-                label = "nav_indicator_offset"
-            )
-            val pillShape = remember { RoundedCornerShape(18.dp) }
-            val pillBrush = remember(activeTint, palette.isDark) {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        activeTint.copy(alpha = if (palette.isDark) 0.16f else 0.14f),
-                        activeTint.copy(alpha = if (palette.isDark) 0.08f else 0.06f)
+                .height(0.8.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.72f),
+                            Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.56f),
+                            Color.Transparent
+                        )
                     )
                 )
-            }
+        )
 
-            // Soft active highlight indicator
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(indicatorOffsetState.value.roundToPx(), 0) }
-                    .width(tabWidth)
-                    .height(48.dp)
-                    .padding(horizontal = 4.dp)
-                    .clip(pillShape)
-                    .background(pillBrush)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                tabs.forEachIndexed { idx, tab ->
-                    val selected = idx == selectedIndex
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected && effects.effectiveAnimations) 1.08f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "nav_icon_scale_$idx"
-                    )
-                    Column(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { idx, tab ->
+                val selected = idx == selectedIndex
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected && effects.effectiveAnimations) 1.07f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "nav_icon_scale_$idx"
+                )
+                val itemColor by animateColorAsState(
+                    targetValue = if (selected) activeTint else inactiveTint,
+                    animationSpec = tween(effects.duration(180)),
+                    label = "nav_tint_$idx"
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            haptics.tick()
+                            onSelectTab(tab)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = itemColor,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(pillShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                haptics.tick()
-                                onSelectTab(tab)
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) activeTint else palette.textMuted,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            color = if (selected) activeTint else palette.textMuted,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
+                            .size(23.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = tab.label,
+                        color = itemColor,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }

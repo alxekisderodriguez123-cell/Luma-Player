@@ -68,7 +68,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                         .lumaRgbGlowBorder(
                             cornerRadius = 32.dp,
                             borderWidth = 2.dp,
-                            glowSpread = 12.dp,
+                            glowSpread = 6.dp,
                             animate = true
                         )
                 ) {

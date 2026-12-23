@@ -51,7 +51,13 @@ class LazyListDragReorderState(
 
     fun startDrag(key: Any, initialIndex: Int = -1) {
         draggingKey = key
-        draggingIndex = initialIndex
+        val headers = headerCountProvider()
+        val liveIndex = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == key }
+            ?.index
+            ?.minus(headers)
+            ?.takeIf { it in 0 until dataCountProvider() }
+        draggingIndex = liveIndex ?: initialIndex
         draggingDistanceY = 0f
         overscrollPerFramePx = 0f
     }

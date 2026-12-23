@@ -1046,6 +1046,21 @@ fun MusicLibraryScreen(
                                 )
 
                                 val itemModifier = Modifier
+                                    .pointerInput(songsDragState, itemKey) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                val liveIdx = latestDraggableTracks.indexOfFirst { "song_${it.id}" == itemKey }
+                                                songsDragState.startDrag(itemKey, if (liveIdx >= 0) liveIdx else idx)
+                                                haptics.impact()
+                                            },
+                                            onDragEnd = { songsDragState.endDrag() },
+                                            onDragCancel = { songsDragState.endDrag() },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                songsDragState.onDragBy(dragAmount.y)
+                                            }
+                                        )
+                                    }
                                     .then(
                                         if (isDragging) Modifier
                                         else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
@@ -1080,20 +1095,6 @@ fun MusicLibraryScreen(
                                         translationY += songsDragState.currentDisplacementFor(itemKey)
                                         scaleX *= dragScale
                                         scaleY *= dragScale
-                                    }
-                                    .pointerInput(songsDragState, itemKey) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                songsDragState.startDrag(itemKey, idx)
-                                                haptics.impact()
-                                            },
-                                            onDragEnd = { songsDragState.endDrag() },
-                                            onDragCancel = { songsDragState.endDrag() },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                songsDragState.onDragBy(dragAmount.y)
-                                            }
-                                        )
                                     }
 
                                 if (effects.effectiveVerticalStack) {
@@ -2780,12 +2781,12 @@ private fun AlbumDetailView(
                             modifier = Modifier
                                 .size(204.dp)
                                 .lumaRgbGlowBorder(
-                                    enabled = effects.effectiveLighting,
+                                    enabled = effects.effectiveLighting && hasPlayingInAlbum,
                                     cornerRadius = 26.dp,
                                     borderWidth = 2.dp,
-                                    glowSpread = 12.dp,
+                                    glowSpread = 6.dp,
                                     animate = hasPlayingInAlbum && isPlayingNow,
-                                    alphaMultiplier = if (hasPlayingInAlbum) 0.95f else 0.58f
+                                    alphaMultiplier = if (isPlayingNow) 0.96f else 0.50f
                                 )
                         ) {
                             ArtworkThumbnail(
@@ -3218,43 +3219,62 @@ private fun TrackRow(
         }
     }
 
-    if (elevateCard) {
-        LiquidGlassCard(
-            modifier = modifier
-                .then(
-                    if (isCurrentTrack && !isDragging) {
-                        Modifier.lumaRgbGlowBorder(
-                            enabled = true,
-                            cornerRadius = 18.dp,
-                            borderWidth = 1.6.dp,
-                            glowSpread = 13.dp,
-                            animate = isActivelyPlaying,
-                            alphaMultiplier = if (isActivelyPlaying) 1.04f else 0.62f
-                        )
-                    } else if (isDragging) {
-                        Modifier.border(
-                            BorderStroke(1.5.dp, activeBorderColor),
-                            RoundedCornerShape(18.dp)
-                        )
-                    } else Modifier
-                ),
-            cornerRadius = 18.dp,
-            strong = true,
-            tier = LumaGlassTier.CARD,
-            enableBackdropBlur = false,
-            onClick = { onTrackClick(index, track) }
-        ) {
-            rowContent()
+    // Always keep ONE stable root Box so transitioning to/from isDragging or isCurrentTrack
+    // never tears down the subtree or cancels active long-press drag gestures.
+    val rowShape = remember { RoundedCornerShape(18.dp) }
+    val cardBgBrush = remember(elevateCard, isDragging, isCurrentTrack, palette.isDark, palette.glassSurfaceStrong, palette.glassSurface) {
+        if (!elevateCard) {
+            null
+        } else {
+            val base = if (isDragging) {
+                if (palette.isDark) Color(0xFF142A36).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.92f)
+            } else {
+                if (palette.isDark) palette.glassSurfaceStrong.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.78f)
+            }
+            val bottom = if (isDragging) {
+                if (palette.isDark) Color(0xFF0E202B).copy(alpha = 0.84f) else palette.glassSurface.copy(alpha = 0.88f)
+            } else {
+                if (palette.isDark) palette.glassSurface.copy(alpha = 0.44f) else palette.glassSurface.copy(alpha = 0.62f)
+            }
+            Brush.verticalGradient(listOf(base, bottom))
         }
-    } else {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { onTrackClick(index, track) }
-        ) {
-            rowContent()
-        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isCurrentTrack && !isDragging) {
+                    Modifier.lumaRgbGlowBorder(
+                        enabled = true,
+                        cornerRadius = 18.dp,
+                        borderWidth = 1.9.dp,
+                        glowSpread = 5.5.dp,
+                        animate = isActivelyPlaying,
+                        alphaMultiplier = if (isActivelyPlaying) 0.98f else 0.52f
+                    )
+                } else Modifier
+            )
+            .clip(rowShape)
+            .then(
+                if (cardBgBrush != null) Modifier.background(cardBgBrush) else Modifier
+            )
+            .then(
+                when {
+                    isDragging -> Modifier.border(
+                        BorderStroke(1.5.dp, activeBorderColor),
+                        rowShape
+                    )
+                    elevateCard && !isCurrentTrack -> Modifier.border(
+                        BorderStroke(0.9.dp, palette.glassHighlightBorder.copy(alpha = 0.55f)),
+                        rowShape
+                    )
+                    else -> Modifier
+                }
+            )
+            .clickable { onTrackClick(index, track) }
+    ) {
+        rowContent()
     }
 }
 
@@ -3309,10 +3329,10 @@ private fun SongVerticalStackCard(
                     Modifier.lumaRgbGlowBorder(
                         enabled = true,
                         cornerRadius = 24.dp,
-                        borderWidth = 1.8.dp,
-                        glowSpread = 15.dp,
+                        borderWidth = 2.dp,
+                        glowSpread = 6.dp,
                         animate = isActivelyPlaying,
-                        alphaMultiplier = if (isActivelyPlaying) 1.12f else 0.74f
+                        alphaMultiplier = if (isActivelyPlaying) 0.98f else 0.52f
                     )
                 } else {
                     Modifier.border(

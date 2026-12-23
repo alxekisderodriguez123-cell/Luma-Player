@@ -96,6 +96,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -164,7 +165,6 @@ import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.YouTubeLogoBadge
 import com.xanderai.lumaplayer.ui.components.formatDuration
-import com.xanderai.lumaplayer.ui.components.lumaRgbGlowBorder
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.io.File
@@ -445,17 +445,14 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
+        val searchOverlayAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
         if (searchQuery.isNotBlank()) {
             LiquidGlassCard(
                 cornerRadius = 20.dp,
                 strong = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .lumaRgbGlowBorder(
-                        enabled = true,
-                        cornerRadius = 20.dp,
-                        borderWidth = 2.dp
-                    )
+                    .border(1.dp, searchOverlayAccent.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
             ) {
                 Column(
                     modifier = Modifier
@@ -528,13 +525,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_appearance"))
-                .clip(RoundedCornerShape(20.dp))
-                .lumaRgbGlowBorder(
-                    enabled = highlightAppearance,
-                    cornerRadius = 20.dp,
-                    borderWidth = 2.dp
-                )
-                .padding(horizontal = if (highlightAppearance) 8.dp else 0.dp, vertical = if (highlightAppearance) 8.dp else 2.dp),
+                .settingsSectionHighlight(highlightAppearance, if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary, 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Tema de la aplicación — Segmented Pill (Claro | Oscuro | Auto)
@@ -613,13 +604,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .bringIntoViewRequester(requesterFor("row_custom_bg"))
-                    .clip(RoundedCornerShape(16.dp))
-                    .lumaRgbGlowBorder(
-                        enabled = highlightBg,
-                        cornerRadius = 16.dp,
-                        borderWidth = 2.dp
-                    )
-                    .padding(if (highlightBg) 6.dp else 0.dp),
+                    .settingsSectionHighlight(highlightBg, if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary, 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
@@ -933,26 +918,20 @@ fun SettingsScreen(
             }
         }
 
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
+
         // 2. MOVIMIENTO Y EFECTOS
         SectionLabel("Movimiento, 3D y gestos")
 
         val highlightMotion = highlightedTargetKey == "sec_motion"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
-            tier = LumaGlassTier.CARD,
+        val sectionAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_motion"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightMotion,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightMotion, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            ) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "Animaciones globales",
@@ -967,7 +946,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1045,20 +1024,22 @@ fun SettingsScreen(
                 )
 
                 if (settings.verticalStackEnabled) {
-                    LiquidGlassCard(
-                        cornerRadius = 16.dp,
-                        tier = LumaGlassTier.ROW,
-                        enableBackdropBlur = false,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(start = 10.dp, top = 4.dp, bottom = 8.dp)
+                            .border(
+                                width = 1.dp,
+                                color = sectionAccent.copy(alpha = 0.24f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .background(
+                                color = if (palette.isDark) Color.White.copy(alpha = 0.035f) else Color.White.copy(alpha = 0.42f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
                             SettingsSliderRow(
                                 label = "Intensidad de profundidad y perspectiva",
                                 valueLabel = "${(settings.verticalStackPerspective * 100).toInt()}%",
@@ -1104,7 +1085,6 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                    }
                 }
 
                 SettingsToggleRow(
@@ -1144,7 +1124,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
@@ -1167,7 +1147,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1270,24 +1250,21 @@ fun SettingsScreen(
                         onSetBatterySaverMode(it)
                     }
                 )
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 3. LETRAS Y REPRODUCCIÓN
         SectionLabel("Reproducción y Letras")
 
         val highlightPlayback = highlightedTargetKey == "sec_playback"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_playback"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightPlayback,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightPlayback, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.Sync,
                     title = "Desplazamiento automático en letras",
@@ -1308,7 +1285,7 @@ fun SettingsScreen(
                         onSetLyricsKaraokeEnabled(it)
                     }
                 )
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Column(modifier = Modifier.padding(vertical = 6.dp)) {
                     SettingsSliderRow(
                         label = "Tamaño de texto en letras",
                         valueLabel = "${(settings.lyricsFontScale * 100).toInt()}%",
@@ -1317,7 +1294,7 @@ fun SettingsScreen(
                         onValueChange = onSetLyricsFontScale
                     )
                 }
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Column(modifier = Modifier.padding(vertical = 10.dp)) {
                     SettingsSliderRow(
                         label = "Crossfade entre pistas",
                         valueLabel = if (settings.crossfadeSeconds == 0) "Desactivado" else "${settings.crossfadeSeconds} s",
@@ -1349,11 +1326,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewRequester(requesterFor("row_continue_video_audio"))
-                        .lumaRgbGlowBorder(
-                            enabled = highlightVideoAudio,
-                            cornerRadius = 14.dp,
-                            borderWidth = 2.dp
-                        )
+                        .settingsSectionHighlight(highlightVideoAudio, sectionAccent, 14.dp)
                 ) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Movie,
@@ -1378,24 +1351,21 @@ fun SettingsScreen(
                     valueText = if (settings.queueBehavior == QueueBehavior.REPLACE_WITH_LIST) "Lista" else "Individual",
                     onClick = { showQueueBehaviorDialog = true }
                 )
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 4. BIBLIOTECA
         SectionLabel("Biblioteca")
 
         val highlightLibrary = highlightedTargetKey == "sec_library"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_library"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightLibrary,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightLibrary, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.Refresh,
                     title = "Escaneo automático al iniciar",
@@ -1450,30 +1420,21 @@ fun SettingsScreen(
                         onClick = onOpenManageMediaSettings
                     )
                 }
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 4A. PERFILES DE CONFIGURACIÓN
         SectionLabel("Perfiles de configuración")
 
         val highlightProfiles = highlightedTargetKey == "sec_profiles"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
-            tier = LumaGlassTier.CARD,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_profiles"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightProfiles,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightProfiles, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1627,30 +1588,21 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 4B. COPIA DE SEGURIDAD Y CUENTA (GOOGLE DRIVE)
         SectionLabel("Copia de seguridad y cuenta")
 
         val highlightBackup = highlightedTargetKey == "sec_backup"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
-            tier = LumaGlassTier.CARD,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_backup"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightBackup,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightBackup, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
                 // Linked Google Account header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2107,29 +2059,21 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 4C. BÚSQUEDA ONLINE Y YOUTUBE
         SectionLabel("Búsqueda online y YouTube")
 
         val highlightYoutube = highlightedTargetKey == "sec_youtube"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_youtube"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightYoutube,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightYoutube, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2170,24 +2114,21 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 5. AUDIO
         SectionLabel("Audio")
 
         val highlightAudio = highlightedTargetKey == "sec_audio"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_audio"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightAudio,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightAudio, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
                     icon = Icons.Rounded.Equalizer,
                     title = "Ecualizador y efectos 3D",
@@ -2221,7 +2162,7 @@ fun SettingsScreen(
                     }
                 )
                 if (settings.replayGainEnabled) {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Box(modifier = Modifier.padding(vertical = 4.dp)) {
                         SettingsSliderRow(
                             label = "Preamplificación ReplayGain",
                             valueLabel = String.format(java.util.Locale.US, "%+.1f dB", settings.replayGainPreampDb),
@@ -2242,7 +2183,7 @@ fun SettingsScreen(
                     }
                 )
                 if (settings.audiobookModeEnabled) {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Box(modifier = Modifier.padding(vertical = 4.dp)) {
                         SettingsSliderRow(
                             label = "Velocidad de audiolibro",
                             valueLabel = String.format(java.util.Locale.US, "%.2f×", settings.audiobookSpeed),
@@ -2258,13 +2199,16 @@ fun SettingsScreen(
                     valueText = settings.shuffleMode.label,
                     onClick = onOpenShuffleBlacklist
                 )
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // Organización y pantalla de inicio
         SectionLabel("Organización y pantalla de inicio")
-        LiquidGlassCard(cornerRadius = 22.dp) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
                 SettingsNavRow(
                     icon = Icons.Rounded.Label,
                     title = "Etiquetas personalizadas",
@@ -2295,24 +2239,21 @@ fun SettingsScreen(
                     valueText = "${settings.enabledQuickActions.size} activas",
                     onClick = onOpenQuickActionsCustomizer
                 )
-            }
         }
+
+        HorizontalDivider(color = subtleDividerColor, thickness = 1.dp)
 
         // 5. GENERAL Y ACERCA DE
         SectionLabel("General y Acerca de")
 
         val highlightGeneral = highlightedTargetKey == "sec_general"
-        LiquidGlassCard(
-            cornerRadius = 22.dp,
+        Column(
             modifier = Modifier
+                .fillMaxWidth()
                 .bringIntoViewRequester(requesterFor("sec_general"))
-                .lumaRgbGlowBorder(
-                    enabled = highlightGeneral,
-                    cornerRadius = 22.dp,
-                    borderWidth = 2.4.dp
-                )
+                .settingsSectionHighlight(highlightGeneral, sectionAccent, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.Notifications,
                     title = "Notificaciones de Aureo Player",
@@ -2324,7 +2265,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(vertical = 6.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(palette.accentPrimary.copy(alpha = 0.14f))
                             .border(1.dp, palette.accentSecondary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
@@ -2375,7 +2316,6 @@ fun SettingsScreen(
                     valueText = "v1.0.0",
                     onClick = { showAboutDialog = true }
                 )
-            }
         }
 
         Column(
@@ -2889,6 +2829,21 @@ private fun <T> SegmentedChoiceRow(
     }
 }
 
+private fun Modifier.settingsSectionHighlight(
+    enabled: Boolean,
+    accent: Color,
+    cornerRadius: androidx.compose.ui.unit.Dp = 18.dp
+): Modifier = if (enabled) {
+    val shape = RoundedCornerShape(cornerRadius)
+    this
+        .clip(shape)
+        .background(accent.copy(alpha = 0.08f))
+        .border(1.2.dp, accent.copy(alpha = 0.62f), shape)
+        .padding(horizontal = 8.dp, vertical = 6.dp)
+} else {
+    this
+}
+
 @Composable
 private fun SettingsToggleRow(
     icon: ImageVector,
@@ -2896,7 +2851,7 @@ private fun SettingsToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp
+    horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val palette = LocalLumaPalette.current
     val toggleAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
@@ -2904,7 +2859,7 @@ private fun SettingsToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = horizontalPadding, vertical = 11.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = toggleAccent, modifier = Modifier.size(20.dp))
@@ -2941,7 +2896,8 @@ private fun SettingsNavRow(
     icon: ImageVector,
     title: String,
     valueText: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val palette = LocalLumaPalette.current
     val navAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentSecondary
@@ -2949,7 +2905,7 @@ private fun SettingsNavRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = horizontalPadding, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = navAccent, modifier = Modifier.size(20.dp))

@@ -675,25 +675,40 @@ fun LumaNavHost(
 
     val isFullscreenVideoRoute = currentRoute == "video_player" || currentRoute?.startsWith("youtube_player") == true
 
-    LumaBackdrop(
-        customBackgroundPath = settings.customBackgroundPath,
-        customBackgroundType = settings.customBackgroundType,
-        backgroundBlur = settings.backgroundBlur,
-        backgroundDim = settings.backgroundDim,
-        backgroundBrightness = settings.backgroundBrightness,
-        ambientColors = if (settings.dynamicBackgroundEnabled) ambientColors else null,
-        extraAmbientColors = if (settings.dynamicBackgroundEnabled) extraAmbientColors else null
-    ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0)
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .then(if (!isFullscreenVideoRoute) Modifier.statusBarsPadding() else Modifier)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (recordChromeLayer) {
+                        Modifier.drawWithContent {
+                            contentLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(contentLayer)
+                        }
+                    } else Modifier
+                )
+        ) {
+            LumaBackdrop(
+                customBackgroundPath = settings.customBackgroundPath,
+                customBackgroundType = settings.customBackgroundType,
+                backgroundBlur = settings.backgroundBlur,
+                backgroundDim = settings.backgroundDim,
+                backgroundBrightness = settings.backgroundBrightness,
+                ambientColors = if (settings.dynamicBackgroundEnabled) ambientColors else null,
+                extraAmbientColors = if (settings.dynamicBackgroundEnabled) extraAmbientColors else null
             ) {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .then(if (!isFullscreenVideoRoute) Modifier.statusBarsPadding() else Modifier)
+                    ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -771,16 +786,6 @@ fun LumaNavHost(
                                 }
                             }
                         }
-                        .then(
-                            if (recordChromeLayer) {
-                                Modifier.drawWithContent {
-                                    contentLayer.record {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                    drawLayer(contentLayer)
-                                }
-                            } else Modifier
-                        )
                 ) {
                     NavHost(
                         navController = navController,
@@ -1666,40 +1671,42 @@ fun LumaNavHost(
                         )
                     }
                 }
-                }
+            }
+        }
+        }
+        }
+        }
 
-                if (showChrome) {
-                    CompositionLocalProvider(LocalLumaContentLayer provides contentLayer) {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                        ) {
-                            MiniPlayerBar(
-                                playbackState = playbackState,
-                                progressFlow = app.playbackController.progressState,
-                                dynamicPalette = dynamicPalette,
-                                onOpenPlayer = {
-                                    if (playbackState.currentKind == MediaKind.VIDEO && !playbackState.videoMinimizedToAudio) {
-                                        navController.navigate("video_player")
-                                    } else if (playbackState.currentKind == MediaKind.VIDEO && playbackState.videoMinimizedToAudio) {
-                                        app.playbackController.setVideoMinimizedToAudio(false)
-                                        navController.navigate("video_player")
-                                    } else {
-                                        navController.navigate("player")
-                                    }
-                                },
-                                onTogglePlayPause = { app.playbackController.togglePlayPause() },
-                                onNext = { app.playbackController.seekNext() },
-                                onPrevious = { app.playbackController.seekPrevious() }
-                            )
-                            LiquidGlassBottomNav(
-                                currentRoute = currentRoute,
-                                onSelectTab = selectMainTab
-                            )
-                        }
-                    }
+        if (showChrome) {
+            CompositionLocalProvider(LocalLumaContentLayer provides contentLayer) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
+                    MiniPlayerBar(
+                        playbackState = playbackState,
+                        progressFlow = app.playbackController.progressState,
+                        dynamicPalette = dynamicPalette,
+                        onOpenPlayer = {
+                            if (playbackState.currentKind == MediaKind.VIDEO && !playbackState.videoMinimizedToAudio) {
+                                navController.navigate("video_player")
+                            } else if (playbackState.currentKind == MediaKind.VIDEO && playbackState.videoMinimizedToAudio) {
+                                app.playbackController.setVideoMinimizedToAudio(false)
+                                navController.navigate("video_player")
+                            } else {
+                                navController.navigate("player")
+                            }
+                        },
+                        onTogglePlayPause = { app.playbackController.togglePlayPause() },
+                        onNext = { app.playbackController.seekNext() },
+                        onPrevious = { app.playbackController.seekPrevious() }
+                    )
+                    LiquidGlassBottomNav(
+                        currentRoute = currentRoute,
+                        onSelectTab = selectMainTab
+                    )
                 }
             }
         }
