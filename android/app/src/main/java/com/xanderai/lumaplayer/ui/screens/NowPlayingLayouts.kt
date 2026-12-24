@@ -464,6 +464,7 @@ internal fun NowPlayingCoverBackdrop(
     val baseDeep = remember(useDarkScrim, palette.backgroundMid) {
         if (useDarkScrim) Color(0xFF070B10) else lerp(palette.backgroundMid, Color(0xFFEEF2F7), 0.5f)
     }
+    var artLoadFailed by remember(artUri) { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -493,21 +494,30 @@ internal fun NowPlayingCoverBackdrop(
             if (request != null && !loadFailed) {
                 val blurRadius = when {
                     Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> 0.dp
-                    effects.batterySaverMode -> 18.dp
-                    effects.effectiveBlurLevel <= 0f -> 18.dp
-                    else -> 32.dp
+                    effects.batterySaverMode -> 5.dp
+                    effects.effectiveBlurLevel <= 0f -> 5.dp
+                    else -> 9.dp
                 }
                 AsyncImage(
                     model = request,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
-                    onError = { loadFailed = true },
+                    onError = {
+                        loadFailed = true
+                        if (targetUri == artUri) {
+                            artLoadFailed = true
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.14f
-                            scaleY = 1.14f
-                            alpha = if (isImmersiveStyle) 0.42f else if (useDarkScrim) 0.54f else 0.34f
+                            scaleX = 1.06f
+                            scaleY = 1.06f
+                            alpha = when {
+                                isImmersiveStyle -> 0.78f
+                                useDarkScrim -> 0.80f
+                                else -> 0.68f
+                            }
                         }
                         .then(
                             if (blurRadius > 0.dp) {
@@ -520,55 +530,57 @@ internal fun NowPlayingCoverBackdrop(
             }
         }
 
-        // Dynamic palette ambient glow (guarantees rich atmosphere even without cover or on API < 31)
-        val tintStrength = when {
-            artUri == null -> if (useDarkScrim) 0.42f else 0.24f
-            hasArtwork -> if (useDarkScrim) 0.32f else 0.20f
-            else -> 0.24f
-        }
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val topGlow = Offset(size.width * 0.22f, size.height * 0.20f)
-            val bottomGlow = Offset(size.width * 0.84f, size.height * 0.72f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primaryColor.copy(alpha = tintStrength), Color.Transparent),
+        // Preserve original cover colors; apply radial palette glow only as fallback when artwork is absent or fails
+        if (artUri == null || artLoadFailed) {
+            val tintStrength = if (useDarkScrim) 0.42f else 0.24f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val topGlow = Offset(size.width * 0.22f, size.height * 0.20f)
+                val bottomGlow = Offset(size.width * 0.84f, size.height * 0.72f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryColor.copy(alpha = tintStrength), Color.Transparent),
+                        center = topGlow,
+                        radius = size.maxDimension * 0.65f
+                    ),
                     center = topGlow,
                     radius = size.maxDimension * 0.65f
-                ),
-                center = topGlow,
-                radius = size.maxDimension * 0.65f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(secondaryColor.copy(alpha = tintStrength * 0.88f), Color.Transparent),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(secondaryColor.copy(alpha = tintStrength * 0.88f), Color.Transparent),
+                        center = bottomGlow,
+                        radius = size.maxDimension * 0.68f
+                    ),
                     center = bottomGlow,
                     radius = size.maxDimension * 0.68f
-                ),
-                center = bottomGlow,
-                radius = size.maxDimension * 0.68f
-            )
+                )
+            }
         }
 
-        // Balanced Liquid Glass readability scrim across header, artwork, and bottom controls
-        val scrimColors = if (useDarkScrim) {
-            listOf(
-                Color(0xFF06090E).copy(alpha = if (isImmersiveStyle) 0.28f else 0.56f),
-                Color(0xFF070B11).copy(alpha = if (isImmersiveStyle) 0.44f else 0.40f),
-                Color(0xFF080D14).copy(alpha = 0.72f),
-                Color(0xFF070B10).copy(alpha = 0.90f)
+        // Zone-aware translucent scrim: darker behind header and bottom controls, open through the cover area
+        val scrimBrush = if (useDarkScrim) {
+            Brush.verticalGradient(
+                0.00f to Color(0xFF06090E).copy(alpha = if (isImmersiveStyle) 0.34f else 0.48f),
+                0.18f to Color(0xFF06090E).copy(alpha = if (isImmersiveStyle) 0.14f else 0.18f),
+                0.48f to Color(0xFF070B11).copy(alpha = 0.22f),
+                0.70f to Color(0xFF070B11).copy(alpha = 0.56f),
+                0.86f to Color(0xFF070B10).copy(alpha = 0.72f),
+                1.00f to Color(0xFF070B10).copy(alpha = 0.80f)
             )
         } else {
-            listOf(
-                baseDeep.copy(alpha = 0.72f),
-                baseDeep.copy(alpha = 0.60f),
-                baseDeep.copy(alpha = 0.80f),
-                baseDeep.copy(alpha = 0.92f)
+            Brush.verticalGradient(
+                0.00f to baseDeep.copy(alpha = 0.58f),
+                0.18f to baseDeep.copy(alpha = 0.26f),
+                0.48f to baseDeep.copy(alpha = 0.30f),
+                0.70f to baseDeep.copy(alpha = 0.62f),
+                0.86f to baseDeep.copy(alpha = 0.76f),
+                1.00f to baseDeep.copy(alpha = 0.84f)
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(scrimColors))
+                .background(scrimBrush)
         )
     }
 }
