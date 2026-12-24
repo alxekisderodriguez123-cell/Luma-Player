@@ -461,8 +461,8 @@ internal fun NowPlayingCoverBackdrop(
     val context = LocalContext.current
     val useDarkScrim = palette.isDark || isImmersiveStyle
 
-    val baseDeep = remember(useDarkScrim, palette.background) {
-        if (useDarkScrim) Color(0xFF070B10) else lerp(palette.background, Color(0xFFEEF2F7), 0.5f)
+    val baseDeep = remember(useDarkScrim, palette.backgroundMid) {
+        if (useDarkScrim) Color(0xFF070B10) else lerp(palette.backgroundMid, Color(0xFFEEF2F7), 0.5f)
     }
 
     Box(

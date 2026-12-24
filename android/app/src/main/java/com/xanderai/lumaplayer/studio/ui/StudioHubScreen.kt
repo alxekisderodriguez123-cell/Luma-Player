@@ -198,7 +198,7 @@ fun StudioHubScreen(
             is StudioExportState.Exporting -> {
                 LiquidGlassCard(
                     cornerRadius = 18.dp,
-                    tier = LumaGlassTier.CHROME,
+                    tier = LumaGlassTier.CARD,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp)
@@ -241,7 +241,7 @@ fun StudioHubScreen(
             is StudioExportState.Completed -> {
                 LiquidGlassCard(
                     cornerRadius = 18.dp,
-                    tier = LumaGlassTier.CHROME,
+                    tier = LumaGlassTier.CARD,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp)
@@ -279,7 +279,7 @@ fun StudioHubScreen(
         if (errorBanner != null) {
             LiquidGlassCard(
                 cornerRadius = 14.dp,
-                tier = LumaGlassTier.BASE,
+                tier = LumaGlassTier.CARD,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp)
@@ -459,7 +459,7 @@ fun StudioHubScreen(
         if (projects.isEmpty()) {
             LiquidGlassCard(
                 cornerRadius = 20.dp,
-                tier = LumaGlassTier.BASE,
+                tier = LumaGlassTier.CARD,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -625,7 +625,7 @@ private fun StudioProjectCard(
 
     LiquidGlassCard(
         cornerRadius = 18.dp,
-        tier = LumaGlassTier.BASE,
+        tier = LumaGlassTier.CARD,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)

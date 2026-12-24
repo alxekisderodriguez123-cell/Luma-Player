@@ -657,14 +657,27 @@ class StudioVideoExporter(
                 onProgress((cursorSample.toFloat() / totalSamples.toFloat()).coerceIn(0f, 1f))
             }
 
-            // Signal AAC EOS
-            while (true) {
+            // Signal AAC EOS (drain output while waiting so input buffer acquisition cannot deadlock)
+            var eosRetry = 0
+            while (eosRetry < 200) {
                 val inIdx = encoder.dequeueInputBuffer(10_000L)
                 if (inIdx >= 0) {
                     val eosPtsUs = (totalSamples * 1_000_000L) / targetSampleRate
                     encoder.queueInputBuffer(inIdx, 0, 0, eosPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     break
                 }
+                drainEncoderToMuxer(
+                    encoder = encoder,
+                    bufInfo = encInfo,
+                    muxer = muxer,
+                    trackIndexRef = audioTrackIdx,
+                    muxerStartedRef = muxerStarted,
+                    endOfStream = false
+                ) { newIdx, started ->
+                    audioTrackIdx = newIdx
+                    muxerStarted = started
+                }
+                eosRetry++
             }
             drainEncoderToMuxer(
                 encoder = encoder,
@@ -854,7 +867,15 @@ class StudioVideoExporter(
             info.offset = 0
             info.size = sampleSize
             info.presentationTimeUs = ptsUs
-            info.flags = extractor.sampleFlags
+            val sampleFlags = extractor.sampleFlags
+            var codecFlags = 0
+            if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+            }
+            if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+            }
+            info.flags = codecFlags
             muxer.writeSampleData(muxTrackIdx, buf, info)
             extractor.advance()
         }
@@ -947,7 +968,7 @@ class StudioVideoExporter(
                     val fmt = extractor.getTrackFormat(aTrack)
                     val mime = fmt.getString(MediaFormat.KEY_MIME)!!
                     sourceRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
-                    sourceChannels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+                    sourceChannels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                     extractor.seekTo(trimStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                     val dec = MediaCodec.createDecoderByType(mime)
                     dec.configure(fmt, null, null, 0)
@@ -975,15 +996,17 @@ class StudioVideoExporter(
                     }
                 }
                 val idxFloor = readCursorFrame.toInt().coerceIn(0, max(0, currentDecodedFrames - 1))
+                val base = idxFloor * sourceChannels
                 val l: Short
                 val r: Short
                 if (sourceChannels == 1) {
-                    l = currentDecodedShorts[idxFloor]
+                    l = currentDecodedShorts[base]
                     r = l
-                } else {
-                    val base = idxFloor * 2
+                } else if (base + 1 < currentDecodedShorts.size) {
                     l = currentDecodedShorts[base]
                     r = currentDecodedShorts[base + 1]
+                } else {
+                    break
                 }
                 val outPos = written * 2
                 outBuffer[outPos] = l
@@ -1027,7 +1050,7 @@ class StudioVideoExporter(
                             sourceRate = newFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
                         }
                         if (newFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            sourceChannels = newFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+                            sourceChannels = newFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                         }
                     }
                     outIdx >= 0 -> {

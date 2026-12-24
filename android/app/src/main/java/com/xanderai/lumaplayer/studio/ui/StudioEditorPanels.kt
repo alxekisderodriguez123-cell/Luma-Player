@@ -105,8 +105,20 @@ internal fun StudioClipsPanel(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            StudioActionPill("+ Biblioteca", Icons.Rounded.Add, AureoGoldLight, onAddClipFromLibrary)
-            StudioActionPill("+ Archivo", Icons.Rounded.FolderOpen, AureoCyan, onAddClipFromFile)
+            StudioActionPill(
+                label = "+ Biblioteca",
+                icon = Icons.Rounded.Add,
+                tint = AureoGoldLight,
+                enabled = true,
+                onClick = onAddClipFromLibrary
+            )
+            StudioActionPill(
+                label = "+ Archivo",
+                icon = Icons.Rounded.FolderOpen,
+                tint = AureoCyan,
+                enabled = true,
+                onClick = onAddClipFromFile
+            )
             if (selectedClip != null) {
                 StudioActionPill(
                     label = "Dividir aquí",
@@ -116,12 +128,30 @@ internal fun StudioClipsPanel(
                     onClick = onSplitAtPlayhead
                 )
                 if (clipIndex > 0) {
-                    StudioActionPill("Mover izq.", Icons.Rounded.ChevronLeft, palette.textPrimary) { onMoveClip(-1) }
+                    StudioActionPill(
+                        label = "Mover izq.",
+                        icon = Icons.Rounded.ChevronLeft,
+                        tint = palette.textPrimary,
+                        enabled = true,
+                        onClick = { onMoveClip(-1) }
+                    )
                 }
                 if (clipIndex < totalClips - 1) {
-                    StudioActionPill("Mover der.", Icons.Rounded.ChevronRight, palette.textPrimary) { onMoveClip(1) }
+                    StudioActionPill(
+                        label = "Mover der.",
+                        icon = Icons.Rounded.ChevronRight,
+                        tint = palette.textPrimary,
+                        enabled = true,
+                        onClick = { onMoveClip(1) }
+                    )
                 }
-                StudioActionPill("Quitar de línea", Icons.Rounded.Delete, Color(0xFFFF7B7B), onRemoveClipFromTimeline)
+                StudioActionPill(
+                    label = "Quitar de línea",
+                    icon = Icons.Rounded.Delete,
+                    tint = Color(0xFFFF7B7B),
+                    enabled = true,
+                    onClick = onRemoveClipFromTimeline
+                )
             }
         }
 

@@ -563,7 +563,7 @@ fun StudioEditorScreen(
         // 4. Multi-Track Interactive Timeline
         LiquidGlassCard(
             cornerRadius = 18.dp,
-            tier = LumaGlassTier.BASE,
+            tier = LumaGlassTier.CARD,
             modifier = Modifier.fillMaxWidth()
         ) {
             StudioTimelineSection(
@@ -598,7 +598,7 @@ fun StudioEditorScreen(
         LiquidGlassCard(
             cornerRadius = 18.dp,
             strong = true,
-            tier = LumaGlassTier.CHROME,
+            tier = LumaGlassTier.DOCK,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(0.32f)
