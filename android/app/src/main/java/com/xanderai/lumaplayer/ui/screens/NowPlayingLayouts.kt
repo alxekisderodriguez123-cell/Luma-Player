@@ -1,6 +1,9 @@
 package com.xanderai.lumaplayer.ui.screens
 
+import android.net.Uri
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
 import androidx.compose.animation.core.Spring
@@ -79,6 +82,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -94,12 +99,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Scale
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.NowPlayingStyle
@@ -121,6 +132,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 
@@ -277,16 +289,26 @@ internal fun NowPlayingStyleStage(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                if (abs(animatedSwipeY) > 1f) {
-                    translationY = animatedSwipeY * 0.24f
+    Box(modifier = Modifier.fillMaxSize()) {
+        NowPlayingCoverBackdrop(
+            artUri = playbackState.currentArtUri,
+            title = playbackState.currentTitle,
+            primaryColor = dynPrimary,
+            secondaryColor = dynSecondary,
+            hasArtwork = activeDynamic.hasArtwork,
+            isImmersiveStyle = style == NowPlayingStyle.IMMERSIVE_FULL_COVER
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (abs(animatedSwipeY) > 1f) {
+                        translationY = animatedSwipeY * 0.24f
+                    }
                 }
-            }
-    ) {
-        when (style) {
+        ) {
+            when (style) {
             NowPlayingStyle.CLASSIC_AUREO -> {
                 ClassicAureoLayout(
                     playbackState = playbackState,
@@ -415,6 +437,139 @@ internal fun NowPlayingStyleStage(
                 )
             }
         }
+        }
+    }
+}
+
+/**
+ * Dynamic cover-art blurred backdrop shared across all 6 Now Playing styles and Lyrics mode.
+ * Uses bounded Coil decoding + RenderEffect blur on API 31+ with graceful radial-scrim fallback
+ * on older Android builds, battery-saver mode, or tracks without artwork.
+ */
+@Composable
+internal fun NowPlayingCoverBackdrop(
+    artUri: Uri?,
+    title: String,
+    primaryColor: Color,
+    secondaryColor: Color,
+    hasArtwork: Boolean,
+    isImmersiveStyle: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLumaPalette.current
+    val effects = LocalLumaEffects.current
+    val context = LocalContext.current
+    val useDarkScrim = palette.isDark || isImmersiveStyle
+
+    val baseDeep = remember(useDarkScrim, palette.background) {
+        if (useDarkScrim) Color(0xFF070B10) else lerp(palette.background, Color(0xFFEEF2F7), 0.5f)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(baseDeep)
+    ) {
+        Crossfade(
+            targetState = artUri,
+            animationSpec = tween(durationMillis = if (effects.effectiveAnimations) 520 else 1),
+            label = "np_cover_backdrop_crossfade"
+        ) { targetUri ->
+            var loadFailed by remember(targetUri) { mutableStateOf(false) }
+            val request = remember(context, targetUri, effects.effectiveAnimations) {
+                targetUri?.let {
+                    ImageRequest.Builder(context)
+                        .data(it)
+                        .size(360)
+                        .scale(Scale.FILL)
+                        .allowRgb565(false)
+                        .crossfade(effects.effectiveAnimations)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                }
+            }
+
+            if (request != null && !loadFailed) {
+                val blurRadius = when {
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> 0.dp
+                    effects.batterySaverMode -> 18.dp
+                    effects.effectiveBlurLevel <= 0f -> 18.dp
+                    else -> 32.dp
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.14f
+                            scaleY = 1.14f
+                            alpha = if (isImmersiveStyle) 0.42f else if (useDarkScrim) 0.54f else 0.34f
+                        }
+                        .then(
+                            if (blurRadius > 0.dp) {
+                                Modifier.blur(blurRadius, BlurredEdgeTreatment.Rectangle)
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+            }
+        }
+
+        // Dynamic palette ambient glow (guarantees rich atmosphere even without cover or on API < 31)
+        val tintStrength = when {
+            artUri == null -> if (useDarkScrim) 0.42f else 0.24f
+            hasArtwork -> if (useDarkScrim) 0.32f else 0.20f
+            else -> 0.24f
+        }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val topGlow = Offset(size.width * 0.22f, size.height * 0.20f)
+            val bottomGlow = Offset(size.width * 0.84f, size.height * 0.72f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(primaryColor.copy(alpha = tintStrength), Color.Transparent),
+                    center = topGlow,
+                    radius = size.maxDimension * 0.65f
+                ),
+                center = topGlow,
+                radius = size.maxDimension * 0.65f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(secondaryColor.copy(alpha = tintStrength * 0.88f), Color.Transparent),
+                    center = bottomGlow,
+                    radius = size.maxDimension * 0.68f
+                ),
+                center = bottomGlow,
+                radius = size.maxDimension * 0.68f
+            )
+        }
+
+        // Balanced Liquid Glass readability scrim across header, artwork, and bottom controls
+        val scrimColors = if (useDarkScrim) {
+            listOf(
+                Color(0xFF06090E).copy(alpha = if (isImmersiveStyle) 0.28f else 0.56f),
+                Color(0xFF070B11).copy(alpha = if (isImmersiveStyle) 0.44f else 0.40f),
+                Color(0xFF080D14).copy(alpha = 0.72f),
+                Color(0xFF070B10).copy(alpha = 0.90f)
+            )
+        } else {
+            listOf(
+                baseDeep.copy(alpha = 0.72f),
+                baseDeep.copy(alpha = 0.60f),
+                baseDeep.copy(alpha = 0.80f),
+                baseDeep.copy(alpha = 0.92f)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(scrimColors))
+        )
     }
 }
 
@@ -622,17 +777,27 @@ private fun VinylNeedleLayout(
     topBarContent: @Composable () -> Unit
 ) {
     val effects = LocalLumaEffects.current
+    val palette = LocalLumaPalette.current
+    val progress by progressFlow.collectAsState()
+    val totalMs = (progress.durationMs.takeIf { it > 0L } ?: playbackState.durationMs).coerceAtLeast(1L)
 
-    // Continuous vinyl spin retaining its exact angle when paused and resuming seamlessly
     var vinylAngleDeg by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playbackState.isPlaying, effects.effectiveArtworkMotion) {
-        if (playbackState.isPlaying && effects.effectiveArtworkMotion) {
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubTargetMs by remember(playbackState.currentMediaId) { mutableStateOf(0L) }
+
+    val latestTotalMs by rememberUpdatedState(totalMs)
+    val latestCurrentPosMs by rememberUpdatedState(progress.positionMs.coerceIn(0L, totalMs))
+    val latestCallbacks by rememberUpdatedState(callbacks)
+
+    // Continuous vinyl spin retaining its exact angle when paused or manually scrubbed
+    LaunchedEffect(playbackState.isPlaying, effects.effectiveArtworkMotion, isScrubbing) {
+        if (playbackState.isPlaying && effects.effectiveArtworkMotion && !isScrubbing) {
             var lastNanos = 0L
             while (isActive) {
                 withFrameNanos { now ->
                     if (lastNanos != 0L) {
                         val dtSec = ((now - lastNanos).coerceIn(0L, 50_000_000L)) / 1_000_000_000f
-                        vinylAngleDeg = (vinylAngleDeg + dtSec * 25f) % 360f
+                        vinylAngleDeg = (vinylAngleDeg + dtSec * 28f) % 360f
                     }
                     lastNanos = now
                 }
@@ -641,15 +806,22 @@ private fun VinylNeedleLayout(
     }
 
     val needleEngagement by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1f else 0f,
-        animationSpec = tween(durationMillis = effects.duration(440), easing = FastOutSlowInEasing),
+        targetValue = when {
+            isScrubbing -> 0.55f
+            playbackState.isPlaying -> 1f
+            else -> 0f
+        },
+        animationSpec = tween(
+            durationMillis = effects.duration(if (isScrubbing) 140 else 440),
+            easing = FastOutSlowInEasing
+        ),
         label = "vinyl_tonearm_engagement"
     )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 22.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         topBarContent()
@@ -661,26 +833,27 @@ private fun VinylNeedleLayout(
                 .then(gestureModifier),
             contentAlignment = Alignment.Center
         ) {
-            val discSize = minOf(maxWidth * 0.78f, maxHeight * 0.88f).coerceAtLeast(180.dp)
+            val discSize = minOf(maxWidth * 0.87f, maxHeight * 0.92f).coerceIn(205.dp, 326.dp)
+            val turntableContainerSize = discSize + 40.dp
 
             Box(
                 modifier = Modifier
-                    .size(discSize + 36.dp)
+                    .size(turntableContainerSize)
                     .graphicsLayer {
                         translationX = animatedSwipeX * 0.72f
                         alpha = (1f - abs(animatedSwipeX) / 720f).coerceIn(0.7f, 1f)
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // Dual Golden + Cyan ambient rim aura matching reference
+                // Dual Golden + Cyan ambient platter halo
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val r = size.minDimension * 0.49f
+                    val r = size.minDimension * 0.495f
                     drawCircle(
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                goldPrimary.copy(alpha = if (playbackState.isPlaying) 0.48f else 0.25f),
+                                goldPrimary.copy(alpha = if (playbackState.isPlaying || isScrubbing) 0.52f else 0.28f),
                                 Color.Transparent,
-                                AureoCyan.copy(alpha = if (playbackState.isPlaying) 0.42f else 0.20f)
+                                AureoCyan.copy(alpha = if (playbackState.isPlaying || isScrubbing) 0.46f else 0.22f)
                             ),
                             start = Offset(0f, 0f),
                             end = Offset(size.width, size.height)
@@ -689,14 +862,94 @@ private fun VinylNeedleLayout(
                     )
                 }
 
-                // Vinyl Disc (grooves + rotating inner circular artwork label + fixed specular glass highlight)
+                // Tactile Interactive Vinyl Disc (rotate to scrub forward/backward smoothly)
                 Box(
                     modifier = Modifier
                         .size(discSize)
+                        .shadow(
+                            elevation = 24.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black,
+                            spotColor = goldPrimary.copy(alpha = 0.45f)
+                        )
                         .clip(CircleShape)
-                        .clickable {
-                            haptics.tick()
-                            callbacks.onExpandArtwork()
+                        .pointerInput(playbackState.currentMediaId) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val outerR = minOf(size.width, size.height) / 2f
+                                val dx0 = down.position.x - cx
+                                val dy0 = down.position.y - cy
+                                val dist0 = sqrt(dx0 * dx0 + dy0 * dy0)
+                                // Accept gestures across platter body (outer groove & label)
+                                if (dist0 > outerR * 1.06f) return@awaitEachGesture
+
+                                val slop = viewConfiguration.touchSlop * 0.75f
+                                var movedDist = 0f
+                                var startedScrub = false
+                                var lastAngleDeg = Math.toDegrees(atan2(dy0.toDouble(), dx0.toDouble())).toFloat()
+                                var scrubFloatMs = latestCurrentPosMs.toFloat()
+                                var hapticAccumDeg = 0f
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (startedScrub) {
+                                            latestCallbacks.onSeekTo(scrubFloatMs.toLong().coerceIn(0L, latestTotalMs))
+                                            isScrubbing = false
+                                        } else if (movedDist < slop) {
+                                            haptics.tick()
+                                            latestCallbacks.onExpandArtwork()
+                                        }
+                                        break
+                                    }
+
+                                    val stepX = change.position.x - change.previousPosition.x
+                                    val stepY = change.position.y - change.previousPosition.y
+                                    movedDist += sqrt(stepX * stepX + stepY * stepY)
+
+                                    val dx = change.position.x - cx
+                                    val dy = change.position.y - cy
+                                    val distNow = sqrt(dx * dx + dy * dy)
+
+                                    if (!startedScrub && movedDist > slop && distNow >= outerR * 0.14f) {
+                                        startedScrub = true
+                                        isScrubbing = true
+                                        scrubFloatMs = latestCurrentPosMs.toFloat()
+                                        scrubTargetMs = scrubFloatMs.toLong()
+                                        lastAngleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                                        haptics.tick()
+                                    }
+
+                                    if (startedScrub) {
+                                        change.consume()
+                                        if (distNow >= outerR * 0.12f) {
+                                            val currentAngleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                                            var deltaDeg = currentAngleDeg - lastAngleDeg
+                                            // Wrap seamlessly across +180° / -180° boundary
+                                            if (deltaDeg > 180f) deltaDeg -= 360f
+                                            if (deltaDeg < -180f) deltaDeg += 360f
+                                            lastAngleDeg = currentAngleDeg
+
+                                            vinylAngleDeg = (vinylAngleDeg + deltaDeg + 360f) % 360f
+
+                                            // 1 full 360° turntable revolution scrubs ~1/6 of the song (14s..45s bounds)
+                                            val msPerTurn = (latestTotalMs.toFloat() / 6f).coerceIn(14_000f, 45_000f)
+                                            scrubFloatMs = (scrubFloatMs + (deltaDeg / 360f) * msPerTurn)
+                                                .coerceIn(0f, latestTotalMs.toFloat())
+                                            scrubTargetMs = scrubFloatMs.toLong()
+
+                                            hapticAccumDeg += abs(deltaDeg)
+                                            if (hapticAccumDeg >= 32f) {
+                                                hapticAccumDeg = 0f
+                                                haptics.tick()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -704,10 +957,15 @@ private fun VinylNeedleLayout(
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val outerR = size.minDimension / 2f
 
-                        // Base obsidian vinyl body
+                        // Multi-layered deep vinyl platter body + outer bevel
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color(0xFF1A1E24), Color(0xFF0A0C0F), Color(0xFF141820)),
+                                colors = listOf(
+                                    Color(0xFF20252E),
+                                    Color(0xFF0A0D11),
+                                    Color(0xFF151922),
+                                    Color(0xFF090B0F)
+                                ),
                                 center = center,
                                 radius = outerR
                             ),
@@ -715,63 +973,97 @@ private fun VinylNeedleLayout(
                             center = center
                         )
 
-                        // Rotating groove marks
+                        // Rotating micro-grooves & tonal track bands
                         rotate(degrees = vinylAngleDeg, pivot = center) {
-                            val labelOuterR = outerR * 0.56f
-                            var ringR = labelOuterR + 4.dp.toPx()
+                            val labelOuterR = outerR * 0.53f
+                            var ringR = labelOuterR + 3.dp.toPx()
                             var idx = 0
-                            while (ringR < outerR - 3.dp.toPx()) {
-                                val alpha = if (idx % 3 == 0) 0.14f else 0.06f
+                            while (ringR < outerR - 3.5.dp.toPx()) {
+                                val bandGap = idx % 14 == 0
+                                val alpha = when {
+                                    bandGap -> 0.20f
+                                    idx % 3 == 0 -> 0.13f
+                                    else -> 0.055f
+                                }
                                 drawCircle(
                                     color = Color.White.copy(alpha = alpha),
                                     radius = ringR,
                                     center = center,
-                                    style = Stroke(width = 0.85.dp.toPx())
+                                    style = Stroke(width = if (bandGap) 1.15.dp.toPx() else 0.72.dp.toPx())
                                 )
-                                ringR += 3.8.dp.toPx()
+                                ringR += if (bandGap) 4.2.dp.toPx() else 2.9.dp.toPx()
                                 idx++
+                            }
+
+                            // Subtle radial notch marks on groove edge so tactile spin rotation is clearly perceptible
+                            val markerR1 = outerR * 0.90f
+                            val markerR2 = outerR * 0.955f
+                            for (m in 0 until 4) {
+                                val rad = Math.toRadians(m * 90.0)
+                                drawLine(
+                                    color = goldPrimary.copy(alpha = 0.28f),
+                                    start = Offset(
+                                        center.x + (markerR1 * cos(rad)).toFloat(),
+                                        center.y + (markerR1 * sin(rad)).toFloat()
+                                    ),
+                                    end = Offset(
+                                        center.x + (markerR2 * cos(rad)).toFloat(),
+                                        center.y + (markerR2 * sin(rad)).toFloat()
+                                    ),
+                                    strokeWidth = 1.4.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
                             }
                         }
 
-                        // Outer warm gold-to-cyan vinyl edge rim
+                        // Fixed anisotropic turntable lamp reflections (conic light wedges)
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                0.00f to Color.Transparent,
+                                0.09f to Color.White.copy(alpha = 0.14f),
+                                0.16f to Color.Transparent,
+                                0.50f to Color.Transparent,
+                                0.59f to Color.White.copy(alpha = 0.12f),
+                                0.67f to Color.Transparent,
+                                1.00f to Color.Transparent,
+                                center = center
+                            ),
+                            radius = outerR * 0.97f,
+                            center = center
+                        )
+
+                        // Outer raised metallic bevel + warm gold-cyan rim
                         drawCircle(
                             brush = Brush.sweepGradient(
                                 colors = listOf(
-                                    AureoCyan.copy(alpha = 0.72f),
-                                    goldPrimary.copy(alpha = 0.78f),
-                                    goldSecondary.copy(alpha = 0.60f),
-                                    AureoCyan.copy(alpha = 0.72f)
+                                    AureoCyan.copy(alpha = 0.78f),
+                                    goldPrimary.copy(alpha = 0.88f),
+                                    goldSecondary.copy(alpha = 0.64f),
+                                    AureoCyan.copy(alpha = 0.78f)
                                 ),
                                 center = center
                             ),
-                            radius = outerR - 1.2.dp.toPx(),
+                            radius = outerR - 1.4.dp.toPx(),
                             center = center,
-                            style = Stroke(width = 2.dp.toPx())
+                            style = Stroke(width = 2.4.dp.toPx())
                         )
 
-                        // Fixed diagonal Liquid Glass reflection cone overlay
+                        // Crisp inner glass rim shadow
                         drawCircle(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.18f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.08f)
-                                ),
-                                start = Offset(0f, 0f),
-                                end = Offset(size.width, size.height)
-                            ),
-                            radius = outerR,
-                            center = center
+                            color = Color.Black.copy(alpha = 0.45f),
+                            radius = outerR * 0.54f,
+                            center = center,
+                            style = Stroke(width = 3.dp.toPx())
                         )
                     }
 
-                    // Rotating center cover label
+                    // Rotating center album label + machined metallic spindle
                     Box(
                         modifier = Modifier
-                            .size(discSize * 0.55f)
+                            .size(discSize * 0.52f)
                             .graphicsLayer { rotationZ = vinylAngleDeg }
                             .clip(CircleShape)
-                            .border(2.dp, goldPrimary.copy(alpha = 0.72f), CircleShape),
+                            .border(2.2.dp, goldPrimary.copy(alpha = 0.84f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         ArtworkThumbnail(
@@ -779,91 +1071,177 @@ private fun VinylNeedleLayout(
                             title = playbackState.currentTitle,
                             modifier = Modifier.fillMaxSize(),
                             cornerRadius = discSize,
-                            targetSizeDp = 240.dp,
+                            targetSizeDp = 260.dp,
                             enableCrossfade = true
                         )
-                        // Center spindle metallic ring
+                        // Subtle inner label ring & metallic spindle assembly
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(22.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF1A1D22))
-                                .border(2.dp, Color.White.copy(alpha = 0.75f), CircleShape)
-                        )
+                                .background(Color(0xFF15181E).copy(alpha = 0.90f))
+                                .border(1.4.dp, goldPrimary.copy(alpha = 0.85f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(Color(0xFFF6F7F9), Color(0xFF8C94A0))
+                                        )
+                                    )
+                            )
+                        }
                     }
                 }
 
-                // Stylized Metallic Golden Tonearm & Needle at top-right
+                // Stylized Counterweighted Metallic Tonearm & Golden Cartridge at top-right
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val pivot = Offset(size.width * 0.88f, size.height * 0.14f)
-                    val armRotationDeg = -20f + needleEngagement * 20f // 0° engages record, -20° parks outward
+                    val pivot = Offset(size.width * 0.885f, size.height * 0.145f)
+                    // 0° parked outward, +21° engaged neatly on outer/mid vinyl groove
+                    val armRotationDeg = -21f + needleEngagement * 21f
 
                     rotate(degrees = armRotationDeg, pivot = pivot) {
-                        val elbow = Offset(pivot.x - size.minDimension * 0.03f, pivot.y + size.minDimension * 0.25f)
-                        val tip = Offset(elbow.x - size.minDimension * 0.11f, elbow.y + size.minDimension * 0.17f)
+                        val counterEnd = Offset(pivot.x + size.minDimension * 0.045f, pivot.y - size.minDimension * 0.095f)
+                        val elbow = Offset(pivot.x - size.minDimension * 0.025f, pivot.y + size.minDimension * 0.255f)
+                        val tip = Offset(elbow.x - size.minDimension * 0.115f, elbow.y + size.minDimension * 0.165f)
 
-                        // Arm shadow
+                        // Machined rear counterweight cylinder
+                        drawLine(
+                            color = Color(0xFF67707C),
+                            start = pivot,
+                            end = counterEnd,
+                            strokeWidth = 5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            brush = Brush.linearGradient(
+                                listOf(Color(0xFFE6E9EE), Color(0xFF6E7682), goldSecondary)
+                            ),
+                            radius = 9.dp.toPx(),
+                            center = counterEnd
+                        )
+                        drawCircle(
+                            color = goldPrimary.copy(alpha = 0.7f),
+                            radius = 9.dp.toPx(),
+                            center = counterEnd,
+                            style = Stroke(width = 1.1.dp.toPx())
+                        )
+
+                        // S-curve arm drop shadow on platter
+                        val shadowPath = Path().apply {
+                            moveTo(pivot.x + 3.dp.toPx(), pivot.y + 4.dp.toPx())
+                            quadraticTo(
+                                elbow.x + 11.dp.toPx(),
+                                elbow.y - 2.dp.toPx(),
+                                tip.x + 4.dp.toPx(),
+                                tip.y + 6.dp.toPx()
+                            )
+                        }
+                        drawPath(
+                            path = shadowPath,
+                            color = Color.Black.copy(alpha = 0.42f),
+                            style = Stroke(width = 7.5.dp.toPx(), cap = StrokeCap.Round)
+                        )
+
+                        // Main brushed titanium-silver & gold tonearm tube
                         val armPath = Path().apply {
                             moveTo(pivot.x, pivot.y)
                             quadraticTo(elbow.x + 8.dp.toPx(), elbow.y - 6.dp.toPx(), tip.x, tip.y)
                         }
                         drawPath(
                             path = armPath,
-                            color = Color.Black.copy(alpha = 0.45f),
-                            style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        // Brushed silver-gold arm tube
-                        drawPath(
-                            path = armPath,
                             brush = Brush.linearGradient(
-                                listOf(Color(0xFFEAECEF), Color(0xFFA7B0BA), goldPrimary),
+                                listOf(Color(0xFFF0F2F5), Color(0xFFB3BCC7), goldPrimary),
                                 start = pivot,
                                 end = tip
                             ),
-                            style = Stroke(width = 4.6.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 4.8.dp.toPx(), cap = StrokeCap.Round)
                         )
 
-                        // Golden headshell cartridge at tip
-                        rotate(degrees = 32f, pivot = tip) {
+                        // Headshell cartridge + finger lift + diamond stylus point
+                        rotate(degrees = 33f, pivot = tip) {
+                            // Subtle side finger lift
+                            drawLine(
+                                color = goldPrimary,
+                                start = Offset(tip.x + 6.dp.toPx(), tip.y + 4.dp.toPx()),
+                                end = Offset(tip.x + 13.dp.toPx(), tip.y + 2.dp.toPx()),
+                                strokeWidth = 1.8.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
                             drawRoundRect(
-                                brush = Brush.linearGradient(listOf(goldPrimary, goldSecondary)),
-                                topLeft = Offset(tip.x - 7.dp.toPx(), tip.y - 5.dp.toPx()),
-                                size = Size(14.dp.toPx(), 20.dp.toPx()),
+                                brush = Brush.linearGradient(listOf(goldPrimary, goldSecondary, Color(0xFF8E5C1E))),
+                                topLeft = Offset(tip.x - 7.5.dp.toPx(), tip.y - 5.dp.toPx()),
+                                size = Size(15.dp.toPx(), 21.dp.toPx()),
                                 cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                             )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.42f),
+                                topLeft = Offset(tip.x - 7.5.dp.toPx(), tip.y - 5.dp.toPx()),
+                                size = Size(15.dp.toPx(), 21.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                style = Stroke(width = 0.9.dp.toPx())
+                            )
                             drawCircle(
-                                color = Color.White.copy(alpha = 0.9f),
-                                radius = 2.dp.toPx(),
-                                center = Offset(tip.x, tip.y + 13.dp.toPx())
+                                color = Color.White.copy(alpha = 0.95f),
+                                radius = 2.2.dp.toPx(),
+                                center = Offset(tip.x, tip.y + 13.5.dp.toPx())
                             )
                         }
                     }
 
-                    // Tonearm pivot base assembly
+                    // Tonearm gimbal pivot base assembly
                     drawCircle(
-                        color = Color.Black.copy(alpha = 0.48f),
-                        radius = 20.dp.toPx(),
+                        color = Color.Black.copy(alpha = 0.50f),
+                        radius = 22.dp.toPx(),
+                        center = pivot
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF333944), Color(0xFF1A1E26), Color(0xFF0E1116)),
+                            center = pivot,
+                            radius = 20.dp.toPx()
+                        ),
+                        radius = 19.5.dp.toPx(),
                         center = pivot
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(goldPrimary, goldSecondary, Color(0xFF473720)),
                             center = pivot,
-                            radius = 18.dp.toPx()
+                            radius = 14.dp.toPx()
                         ),
-                        radius = 17.dp.toPx(),
+                        radius = 13.dp.toPx(),
                         center = pivot
                     )
                     drawCircle(
                         color = Color.White.copy(alpha = 0.55f),
-                        radius = 17.dp.toPx(),
+                        radius = 19.5.dp.toPx(),
                         center = pivot,
                         style = Stroke(width = 1.2.dp.toPx())
                     )
                     drawCircle(
                         color = goldPrimary,
-                        radius = 6.5.dp.toPx(),
+                        radius = 5.5.dp.toPx(),
                         center = pivot
+                    )
+                }
+
+                // Live tactile scrub timestamp pill floating cleanly while rotating the vinyl
+                if (isScrubbing) {
+                    Text(
+                        text = "${formatDuration(scrubTargetMs)} / ${formatDuration(totalMs)}",
+                        color = Color(0xFF0C0F14),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Brush.linearGradient(listOf(goldPrimary, goldSecondary)))
+                            .border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -1476,10 +1854,11 @@ private fun CircularAureoRingLayout(
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .padding(top = 12.dp),
             contentAlignment = Alignment.Center
         ) {
-            val ringSize = minOf(maxWidth * 0.84f, maxHeight * 0.90f).coerceIn(210.dp, 300.dp)
+            val ringSize = minOf(maxWidth * 0.90f, maxHeight * 0.94f).coerceIn(228.dp, 336.dp)
             CircularRingSeekBar(
                 ringSize = ringSize,
                 artUri = playbackState.currentArtUri,
@@ -1670,8 +2049,8 @@ internal fun CircularRingSeekBar(
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = 7.dp.toPx()
-                val pad = 16.dp.toPx()
+                val strokeW = 6.5.dp.toPx()
+                val pad = 12.dp.toPx()
                 val arcRectSize = Size(size.width - pad * 2f, size.height - pad * 2f)
                 val arcTopLeft = Offset(pad, pad)
                 val radius = arcRectSize.width / 2f
@@ -1745,14 +2124,14 @@ internal fun CircularRingSeekBar(
             // Inner Circular Album Art
             Box(
                 modifier = Modifier
-                    .size(ringSize * 0.74f)
+                    .size(ringSize * 0.77f)
                     .then(gestureModifier)
                     .graphicsLayer {
                         translationX = animatedSwipeX * 0.65f
                         alpha = (1f - abs(animatedSwipeX) / 720f).coerceIn(0.68f, 1f)
                     }
                     .clip(CircleShape)
-                    .border(1.5.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                     .clickable(onClick = onExpandArtwork)
             ) {
                 ArtworkThumbnail(
@@ -1760,17 +2139,19 @@ internal fun CircularRingSeekBar(
                     title = title,
                     modifier = Modifier.fillMaxSize(),
                     cornerRadius = ringSize,
-                    targetSizeDp = 260.dp,
+                    targetSizeDp = 280.dp,
                     enableCrossfade = true
                 )
             }
         }
 
+        Spacer(modifier = Modifier.height(4.dp))
+
         // Timestamps aligned cleanly below the left/right ring endpoints
         val displayMs = if (isSeeking) (seekFraction * totalMs).toLong() else progress.positionMs
         Row(
             modifier = Modifier
-                .width(ringSize * 0.84f),
+                .width(ringSize * 0.86f),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -151,7 +152,9 @@ fun HomeScreen(
     onOpenAudiobookBookmarks: () -> Unit = {},
     onOpenShuffleBlacklist: () -> Unit = {},
     onOpenHomeLayoutCustomizer: () -> Unit = {},
-    onOpenQuickActionsCustomizer: () -> Unit = {}
+    onOpenQuickActionsCustomizer: () -> Unit = {},
+    onNavigateStudio: () -> Unit = {},
+    studioRecentCount: Int = 0
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -630,6 +633,85 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = "Abrir YouTube",
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Aureo Video Studio Entry Card
+        item(key = "home_studio_card", contentType = "studio_entry") {
+            LiquidGlassCard(
+                cornerRadius = 18.dp,
+                tier = LumaGlassTier.ROW,
+                onClick = {
+                    haptics.tick()
+                    onNavigateStudio()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Brush.linearGradient(listOf(AureoGoldLight, AureoGoldRich))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Movie,
+                            contentDescription = "Aureo Video Studio",
+                            tint = Color(0xFF0A0D12),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Aureo Video Studio",
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (studioRecentCount > 0) {
+                                "Editar vídeos localmente · $studioRecentCount proyecto(s)"
+                            } else {
+                                "Recortar, mezclar música, filtros y MP4"
+                            },
+                            color = palette.textSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(AureoGoldRich.copy(alpha = 0.20f))
+                            .border(1.dp, AureoGoldLight.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Editar",
+                            color = AureoGoldLight,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Abrir Aureo Video Studio",
                         tint = palette.textMuted,
                         modifier = Modifier.size(18.dp)
                     )

@@ -116,6 +116,8 @@ import com.xanderai.lumaplayer.ui.screens.VideoLibraryScreen
 import com.xanderai.lumaplayer.ui.screens.VideoPlayerScreen
 import com.xanderai.lumaplayer.ui.screens.YouTubePlayerScreen
 import com.xanderai.lumaplayer.ui.screens.YouTubeScreen
+import com.xanderai.lumaplayer.studio.ui.StudioEditorScreen
+import com.xanderai.lumaplayer.studio.ui.StudioHubScreen
 import com.xanderai.lumaplayer.ui.theme.LocalLumaContentLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
@@ -165,7 +167,8 @@ private val EDGE_SWIPE_BACK_ROUTES = setOf(
     "music_search",
     "music_favorites",
     "queue",
-    "equalizer"
+    "equalizer",
+    "studio_hub"
 )
 
 @Composable
@@ -191,6 +194,7 @@ fun LumaNavHost(
 
     val tracks by app.repository.audioTracks.collectAsState()
     val videos by app.repository.videos.collectAsState()
+    val studioProjects by app.studioRepository.projects.collectAsState()
     val isScanning by app.repository.isScanning.collectAsState()
     val scanSummary by app.repository.lastScanSummary.collectAsState(initial = ScanSummary())
     val albums by app.repository.albumsFlow.collectAsState(initial = emptyList())
@@ -677,7 +681,12 @@ fun LumaNavHost(
     }
 
     val shouldPauseBackdrop =
-        isBackgroundGalleryOpen || showNowPlayingGalleryFromPlayer || isFullscreenVideoRoute || currentRoute == "splash"
+        isBackgroundGalleryOpen ||
+            showNowPlayingGalleryFromPlayer ||
+            isFullscreenVideoRoute ||
+            currentRoute == "splash" ||
+            currentRoute == "player" ||
+            currentRoute?.startsWith("studio") == true
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -929,7 +938,13 @@ fun LumaNavHost(
                                 },
                                 onOpenShuffleBlacklist = { showShuffleDialog = true },
                                 onOpenHomeLayoutCustomizer = { showHomeLayoutDialog = true },
-                                onOpenQuickActionsCustomizer = { showQuickActionsDialog = true }
+                                onOpenQuickActionsCustomizer = { showQuickActionsDialog = true },
+                                onNavigateStudio = {
+                                    navController.navigate("studio_hub") {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                studioRecentCount = studioProjects.size
                             )
                         }
 
@@ -1546,6 +1561,19 @@ fun LumaNavHost(
                             onPauseAndBack = {
                                 app.playbackController.pauseVideoOnExit()
                                 navController.popBackStack()
+                            },
+                            onEditInStudio = {
+                                val activeVid = playbackState.currentMediaId
+                                app.playbackController.pauseVideoOnExit()
+                                if (activeVid != null && activeVid > 0L) {
+                                    navController.navigate("studio_editor?videoId=$activeVid") {
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    navController.navigate("studio_hub") {
+                                        launchSingleTop = true
+                                    }
+                                }
                             }
                         )
                     }
@@ -1675,6 +1703,56 @@ fun LumaNavHost(
                                         listenedMs = listenedMs
                                     )
                                 }
+                            }
+                        )
+                    }
+
+                    composable("studio_hub") {
+                        LaunchedEffect(Unit) {
+                            app.playbackController.pauseForExternalPlayback()
+                        }
+                        StudioHubScreen(
+                            studioRepository = app.studioRepository,
+                            studioExporter = app.studioExporter,
+                            videos = videos,
+                            onBack = { navController.popBackStack() },
+                            onOpenProject = { projectId ->
+                                navController.navigate("studio_editor?projectId=${Uri.encode(projectId)}") {
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    }
+
+                    composable(
+                        route = "studio_editor?projectId={projectId}&videoId={videoId}",
+                        arguments = listOf(
+                            navArgument("projectId") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument("videoId") {
+                                type = NavType.LongType
+                                defaultValue = -1L
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val projectIdArg = backStackEntry.arguments?.getString("projectId")
+                        val videoIdArg = backStackEntry.arguments?.getLong("videoId") ?: -1L
+                        LaunchedEffect(projectIdArg, videoIdArg) {
+                            app.playbackController.pauseForExternalPlayback()
+                        }
+                        StudioEditorScreen(
+                            projectId = projectIdArg,
+                            initialVideoId = videoIdArg.takeIf { it > 0L },
+                            studioRepository = app.studioRepository,
+                            studioExporter = app.studioExporter,
+                            videos = videos,
+                            audioTracks = tracks,
+                            onBack = { navController.popBackStack() },
+                            onExportCompletedOpenVideos = {
+                                selectMainTab(BottomNavTab.VIDEOS)
                             }
                         )
                     }

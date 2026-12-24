@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -143,7 +144,8 @@ fun VideoPlayerScreen(
     isInPipMode: Boolean = false,
     onEnterPip: () -> Unit = {},
     continueAudioInBackground: Boolean = false,
-    onPauseAndBack: () -> Unit = onBack
+    onPauseAndBack: () -> Unit = onBack,
+    onEditInStudio: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -947,6 +949,20 @@ fun VideoPlayerScreen(
                                 onMinimizeToAudio()
                             }
                         )
+                        if (onEditInStudio != null) {
+                            VideoControlChip(
+                                icon = Icons.Rounded.Edit,
+                                label = "Editar",
+                                accentColor = AureoGoldLight,
+                                highlighted = true,
+                                onClick = {
+                                    haptics.impact()
+                                    latestOnSaveVideoPosition()
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                    onEditInStudio()
+                                }
+                            )
+                        }
                     }
                 }
 

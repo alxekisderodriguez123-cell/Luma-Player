@@ -573,413 +573,423 @@ fun ExpandedPlayerScreen(
             topBarContent = { immersiveOverlay -> HeaderBar(immersiveOverlay) }
         )
     } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            HeaderBar(immersiveOverlay = false)
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LiquidGlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                cornerRadius = 26.dp,
-                strong = true,
-                tier = LumaGlassTier.MODAL
-            ) {
-                if (lyrics.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(gestureThreshold) {
-                                var dragY = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { dragY = 0f },
-                                    onDragEnd = {
-                                        if (dragY > gestureThreshold * 0.8f) {
-                                            haptics.tick()
-                                            showLyrics = false
-                                        }
-                                        dragY = 0f
-                                    },
-                                    onVerticalDrag = { change, amount ->
-                                        change.consume()
-                                        dragY += amount
-                                    }
-                                )
-                            }
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No se encontró letra local (.lrc) ni etiqueta incrustada para esta pista.\n\nDesliza hacia abajo para volver.",
-                            color = palette.textSecondary,
-                            textAlign = TextAlign.Center,
-                            fontSize = 14.sp
-                        )
-                    }
-                } else {
-                    ExpandedLyricsList(
-                        lyrics = lyrics,
-                        progressFlow = progressFlow,
-                        accentColor = dynAccent,
-                        secondaryColor = dynSecondary,
-                        autoScrollEnabled = lyricsAutoScroll,
-                        karaokeEnabled = lyricsKaraoke,
-                        fontScale = lyricsFontScale,
-                        onToggleAutoScroll = onToggleLyricsAutoScroll,
-                        onRequestCloseLyrics = {
-                            if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                            showLyrics = false
-                        },
-                        onSeekTo = { timeMs ->
-                            haptics.tick()
-                            onSeekTo(timeMs)
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Animated Title & Artist with dynamic cover palette tint
-            AnimatedContent(
-                targetState = Pair(playbackState.currentTitle, playbackState.currentSubtitle),
-                transitionSpec = {
-                    val dur = effects.duration(260)
-                    if (!effects.effectiveAnimations) {
-                        fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-                    } else {
-                        (slideInVertically(tween(dur)) { it / 4 } + fadeIn(tween(dur)))
-                            .togetherWith(slideOutVertically(tween(dur)) { -it / 4 } + fadeOut(tween(dur / 2)))
-                    }
-                },
-                label = "track_title_transition"
-            ) { (title, subtitle) ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = title.ifBlank { "Sin pista seleccionada" },
-                        color = dynTitleTint,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = subtitle.ifBlank { "Aureo Player" },
-                        color = if (effects.effectiveDynamicColors && activeDynamic.hasArtwork) dynSecondary else palette.textSecondary,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            ExpandedSeekBarSection(
-                progressFlow = progressFlow,
-                fallbackDurationMs = playbackState.durationMs,
-                activeColor = dynSecondary,
-                secondaryColor = dynPrimary,
-                onSeekTo = onSeekTo
+        Box(modifier = Modifier.fillMaxSize()) {
+            NowPlayingCoverBackdrop(
+                artUri = playbackState.currentArtUri,
+                title = playbackState.currentTitle,
+                primaryColor = dynPrimary,
+                secondaryColor = dynSecondary,
+                hasArtwork = activeDynamic.hasArtwork,
+                isImmersiveStyle = false
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Main Playback Controls with fluid transitions & dynamic colors
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(
-                    onClick = {
-                        haptics.tick()
-                        onToggleShuffle()
-                    },
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = shuffleScale
-                        scaleY = shuffleScale
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Reproducción aleatoria",
-                        tint = if (playbackState.shuffleEnabled) dynAccent else palette.textMuted
-                    )
-                }
+                HeaderBar(immersiveOverlay = false)
 
-                IconButton(
-                    onClick = {
-                        swipeDirection = -1
-                        haptics.tick()
-                        onPrevious()
-                    },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Canción anterior",
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.height(6.dp))
 
-                Box(contentAlignment = Alignment.Center) {
-                    if (effects.effectiveLighting) {
-                        Box(
-                            modifier = Modifier
-                                .size(78.dp)
-                                .graphicsLayer {
-                                    scaleX = playPulse
-                                    scaleY = playPulse
-                                }
-                                .clip(CircleShape)
-                                .background(dynPrimary.copy(alpha = if (playbackState.isPlaying) 0.34f else 0.14f))
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .graphicsLayer {
-                                scaleX = playPressScale
-                                scaleY = playPressScale
-                            }
-                            .shadow(18.dp, CircleShape, ambientColor = dynPrimary, spotColor = dynSecondary)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(dynPrimary, dynSecondary))
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                            .clickable(
-                                interactionSource = playButtonInteraction,
-                                indication = null
-                            ) {
-                                haptics.impact()
-                                onTogglePlayPause()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = playbackState.isPlaying,
-                            transitionSpec = {
-                                (scaleIn(tween(effects.duration(170)), initialScale = 0.72f) + fadeIn(tween(effects.duration(140))))
-                                    .togetherWith(scaleOut(tween(effects.duration(120))) + fadeOut(tween(effects.duration(120))))
-                            },
-                            label = "player_play_pause_icon"
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "Reproducir o pausar",
-                                tint = dynContrast,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = {
-                        swipeDirection = 1
-                        haptics.tick()
-                        onNext()
-                    },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Siguiente canción",
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        haptics.tick()
-                        onCycleRepeat()
-                    },
-                    modifier = Modifier.graphicsLayer {
-                        rotationZ = repeatRotation
-                    }
-                ) {
-                    Icon(
-                        imageVector = if (playbackState.repeatMode == RepeatMode.ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else Icons.Rounded.Repeat,
-                        contentDescription = "Repetir",
-                        tint = if (playbackState.repeatMode != RepeatMode.OFF) dynAccent else palette.textMuted
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (audiobookModeEnabled && onSeekBy != null) {
-                Row(
+                LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 6.dp),
+                        .weight(1f),
+                    cornerRadius = 26.dp,
+                    strong = true,
+                    tier = LumaGlassTier.MODAL
+                ) {
+                    if (lyrics.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(gestureThreshold) {
+                                    var dragY = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragY = 0f },
+                                        onDragEnd = {
+                                            if (dragY > gestureThreshold * 0.8f) {
+                                                haptics.tick()
+                                                showLyrics = false
+                                            }
+                                            dragY = 0f
+                                        },
+                                        onVerticalDrag = { change, amount ->
+                                            change.consume()
+                                            dragY += amount
+                                        }
+                                    )
+                                }
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No se encontró letra local (.lrc) ni etiqueta incrustada para esta pista.\n\nDesliza hacia abajo para volver.",
+                                color = palette.textSecondary,
+                                textAlign = TextAlign.Center,
+                                fontSize = 14.sp
+                            )
+                        }
+                    } else {
+                        ExpandedLyricsList(
+                            lyrics = lyrics,
+                            progressFlow = progressFlow,
+                            accentColor = dynAccent,
+                            secondaryColor = dynSecondary,
+                            autoScrollEnabled = lyricsAutoScroll,
+                            karaokeEnabled = lyricsKaraoke,
+                            fontScale = lyricsFontScale,
+                            onToggleAutoScroll = onToggleLyricsAutoScroll,
+                            onRequestCloseLyrics = {
+                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
+                                showLyrics = false
+                            },
+                            onSeekTo = { timeMs ->
+                                haptics.tick()
+                                onSeekTo(timeMs)
+                            }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Animated Title & Artist with dynamic cover palette tint
+                AnimatedContent(
+                    targetState = Pair(playbackState.currentTitle, playbackState.currentSubtitle),
+                    transitionSpec = {
+                        val dur = effects.duration(260)
+                        if (!effects.effectiveAnimations) {
+                            fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                        } else {
+                            (slideInVertically(tween(dur)) { it / 4 } + fadeIn(tween(dur)))
+                                .togetherWith(slideOutVertically(tween(dur)) { -it / 4 } + fadeOut(tween(dur / 2)))
+                        }
+                    },
+                    label = "track_title_transition"
+                ) { (title, subtitle) ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = title.ifBlank { "Sin pista seleccionada" },
+                            color = dynTitleTint,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = subtitle.ifBlank { "Aureo Player" },
+                            color = if (effects.effectiveDynamicColors && activeDynamic.hasArtwork) dynSecondary else palette.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                ExpandedSeekBarSection(
+                    progressFlow = progressFlow,
+                    fallbackDurationMs = playbackState.durationMs,
+                    activeColor = dynSecondary,
+                    secondaryColor = dynPrimary,
+                    onSeekTo = onSeekTo
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Main Playback Controls with fluid transitions & dynamic colors
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(-30_000L to "-30s", -15_000L to "-15s").forEach { (delta, label) ->
-                        Text(
-                            text = label,
-                            color = palette.textPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.glassSurface)
-                                .border(1.dp, palette.glassSubtleBorder, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptics.tick()
-                                    onSeekBy(delta)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            onToggleShuffle()
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = shuffleScale
+                            scaleY = shuffleScale
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = "Reproducción aleatoria",
+                            tint = if (playbackState.shuffleEnabled) dynAccent else palette.textMuted
                         )
                     }
-                    if (onOpenAudiobookBookmarks != null) {
-                        Text(
-                            text = "${audiobookSpeed}× · Marcadores",
-                            color = dynAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(dynPrimary.copy(alpha = 0.16f))
-                                .border(1.dp, dynAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptics.tick()
-                                    onOpenAudiobookBookmarks()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+
+                    IconButton(
+                        onClick = {
+                            swipeDirection = -1
+                            haptics.tick()
+                            onPrevious()
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Canción anterior",
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(34.dp)
                         )
                     }
-                    listOf(15_000L to "+15s", 30_000L to "+30s").forEach { (delta, label) ->
-                        Text(
-                            text = label,
-                            color = palette.textPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+
+                    Box(contentAlignment = Alignment.Center) {
+                        if (effects.effectiveLighting) {
+                            Box(
+                                modifier = Modifier
+                                    .size(78.dp)
+                                    .graphicsLayer {
+                                        scaleX = playPulse
+                                        scaleY = playPulse
+                                    }
+                                    .clip(CircleShape)
+                                    .background(dynPrimary.copy(alpha = if (playbackState.isPlaying) 0.34f else 0.14f))
+                            )
+                        }
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.glassSurface)
-                                .border(1.dp, palette.glassSubtleBorder, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptics.tick()
-                                    onSeekBy(delta)
+                                .size(68.dp)
+                                .graphicsLayer {
+                                    scaleX = playPressScale
+                                    scaleY = playPressScale
                                 }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .shadow(18.dp, CircleShape, ambientColor = dynPrimary, spotColor = dynSecondary)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(dynPrimary, dynSecondary))
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                .clickable(
+                                    interactionSource = playButtonInteraction,
+                                    indication = null
+                                ) {
+                                    haptics.impact()
+                                    onTogglePlayPause()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = playbackState.isPlaying,
+                                transitionSpec = {
+                                    (scaleIn(tween(effects.duration(170)), initialScale = 0.72f) + fadeIn(tween(effects.duration(140))))
+                                        .togetherWith(scaleOut(tween(effects.duration(120))) + fadeOut(tween(effects.duration(120))))
+                                },
+                                label = "player_play_pause_icon"
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Reproducir o pausar",
+                                    tint = dynContrast,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            swipeDirection = 1
+                            haptics.tick()
+                            onNext()
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Siguiente canción",
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            onCycleRepeat()
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = repeatRotation
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.repeatMode == RepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else Icons.Rounded.Repeat,
+                            contentDescription = "Repetir",
+                            tint = if (playbackState.repeatMode != RepeatMode.OFF) dynAccent else palette.textMuted
                         )
                     }
                 }
-            }
 
-            if (replayGainEnabled && playbackState.currentReplayGainDb != null) {
-                Text(
-                    text = "ReplayGain activo: ${String.format(java.util.Locale.US, "%+.1f", playbackState.currentReplayGainDb)} dB",
-                    color = dynAccent.copy(alpha = 0.85f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                )
-            }
+                Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.VolumeDown, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(20.dp))
-                Slider(
-                    value = playbackState.volume,
-                    onValueChange = onVolumeChange,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = dynPrimary,
-                        inactiveTrackColor = palette.glassSubtleBorder
-                    ),
+                if (audiobookModeEnabled && onSeekBy != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(-30_000L to "-30s", -15_000L to "-15s").forEach { (delta, label) ->
+                            Text(
+                                text = label,
+                                color = palette.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.glassSurface)
+                                    .border(1.dp, palette.glassSubtleBorder, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        haptics.tick()
+                                        onSeekBy(delta)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        if (onOpenAudiobookBookmarks != null) {
+                            Text(
+                                text = "${audiobookSpeed}× · Marcadores",
+                                color = dynAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(dynPrimary.copy(alpha = 0.16f))
+                                    .border(1.dp, dynAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        haptics.tick()
+                                        onOpenAudiobookBookmarks()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        listOf(15_000L to "+15s", 30_000L to "+30s").forEach { (delta, label) ->
+                            Text(
+                                text = label,
+                                color = palette.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.glassSurface)
+                                    .border(1.dp, palette.glassSubtleBorder, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        haptics.tick()
+                                        onSeekBy(delta)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (replayGainEnabled && playbackState.currentReplayGainDb != null) {
+                    Text(
+                        text = "ReplayGain activo: ${String.format(java.util.Locale.US, "%+.1f", playbackState.currentReplayGainDb)} dB",
+                        color = dynAccent.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.VolumeDown, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(20.dp))
+                    Slider(
+                        value = playbackState.volume,
+                        onValueChange = onVolumeChange,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = dynPrimary,
+                            inactiveTrackColor = palette.glassSubtleBorder
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                    )
+                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(20.dp))
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Quick Actions Row
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                )
-                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(20.dp))
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Quick Actions Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                GlassActionButton(
-                    icon = Icons.Rounded.Timer,
-                    label = if (playbackState.sleepTimer.active) {
-                        "${(playbackState.sleepTimer.remainingSeconds / 60) + 1}m"
-                    } else null,
-                    active = playbackState.sleepTimer.active,
-                    activeTint = dynAccent,
-                    onClick = {
-                        haptics.tick()
-                        showTimerDialog = true
-                    }
-                )
-                GlassActionButton(
-                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    active = isFavorite,
-                    activeTint = dynAccent,
-                    iconScale = favScale,
-                    onClick = {
-                        favPulse = true
-                        haptics.impact()
-                        onToggleFavorite()
-                    }
-                )
-                GlassActionButton(
-                    icon = Icons.Rounded.QueueMusic,
-                    label = playbackState.queue.takeIf { it.isNotEmpty() }?.size?.toString(),
-                    active = false,
-                    activeTint = dynAccent,
-                    onClick = {
-                        haptics.tick()
-                        onOpenQueue()
-                    }
-                )
-                GlassActionButton(
-                    icon = Icons.Rounded.Equalizer,
-                    active = false,
-                    activeTint = dynAccent,
-                    onClick = {
-                        haptics.tick()
-                        onOpenEqualizer()
-                    }
-                )
-                if (playbackState.currentContentUri != null) {
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     GlassActionButton(
-                        icon = Icons.Rounded.Share,
+                        icon = Icons.Rounded.Timer,
+                        label = if (playbackState.sleepTimer.active) {
+                            "${(playbackState.sleepTimer.remainingSeconds / 60) + 1}m"
+                        } else null,
+                        active = playbackState.sleepTimer.active,
+                        activeTint = dynAccent,
+                        onClick = {
+                            haptics.tick()
+                            showTimerDialog = true
+                        }
+                    )
+                    GlassActionButton(
+                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        active = isFavorite,
+                        activeTint = dynAccent,
+                        iconScale = favScale,
+                        onClick = {
+                            favPulse = true
+                            haptics.impact()
+                            onToggleFavorite()
+                        }
+                    )
+                    GlassActionButton(
+                        icon = Icons.Rounded.QueueMusic,
+                        label = playbackState.queue.takeIf { it.isNotEmpty() }?.size?.toString(),
                         active = false,
                         activeTint = dynAccent,
                         onClick = {
                             haptics.tick()
-                            MediaShareHelper.shareAudioUri(
-                                context = context,
-                                contentUri = playbackState.currentContentUri,
-                                title = playbackState.currentTitle,
-                                subtitle = playbackState.currentSubtitle
-                            )
+                            onOpenQueue()
                         }
                     )
+                    GlassActionButton(
+                        icon = Icons.Rounded.Equalizer,
+                        active = false,
+                        activeTint = dynAccent,
+                        onClick = {
+                            haptics.tick()
+                            onOpenEqualizer()
+                        }
+                    )
+                    if (playbackState.currentContentUri != null) {
+                        GlassActionButton(
+                            icon = Icons.Rounded.Share,
+                            active = false,
+                            activeTint = dynAccent,
+                            onClick = {
+                                haptics.tick()
+                                MediaShareHelper.shareAudioUri(
+                                    context = context,
+                                    contentUri = playbackState.currentContentUri,
+                                    title = playbackState.currentTitle,
+                                    subtitle = playbackState.currentSubtitle
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }

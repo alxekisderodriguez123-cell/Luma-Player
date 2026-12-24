@@ -19,8 +19,17 @@ import com.xanderai.lumaplayer.data.youtube.YouTubeApiService
 import com.xanderai.lumaplayer.data.youtube.YouTubeRepository
 import com.xanderai.lumaplayer.playback.EqualizerManager
 import com.xanderai.lumaplayer.playback.PlaybackController
+import com.xanderai.lumaplayer.studio.data.StudioProjectRepository
+import com.xanderai.lumaplayer.studio.engine.StudioNotifier
+import com.xanderai.lumaplayer.studio.engine.StudioVideoExporter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class LumaApplication : Application(), ImageLoaderFactory {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     lateinit var database: LumaDatabase
         private set
@@ -44,6 +53,12 @@ class LumaApplication : Application(), ImageLoaderFactory {
         private set
     lateinit var youTubeRepository: YouTubeRepository
         private set
+    lateinit var studioNotifier: StudioNotifier
+        private set
+    lateinit var studioRepository: StudioProjectRepository
+        private set
+    lateinit var studioExporter: StudioVideoExporter
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -59,6 +74,15 @@ class LumaApplication : Application(), ImageLoaderFactory {
         youTubeAccountManager = StandaloneYouTubeAccountManager()
         youTubeApiService = YouTubeApiService(this)
         youTubeRepository = YouTubeRepository(youTubeApiService, youTubeAccountManager)
+        studioNotifier = StudioNotifier(this).apply { ensureChannel() }
+        studioRepository = StudioProjectRepository(this)
+        studioExporter = StudioVideoExporter(
+            context = this,
+            notifier = studioNotifier,
+            onLibraryRefreshRequested = {
+                appScope.launch { repository.refreshLibrary() }
+            }
+        )
     }
 
     override fun newImageLoader(): ImageLoader {
