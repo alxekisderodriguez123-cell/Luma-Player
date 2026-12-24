@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -127,6 +128,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.LyricLine
+import com.xanderai.lumaplayer.data.model.NowPlayingStyle
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.RepeatMode
@@ -179,7 +181,9 @@ fun ExpandedPlayerScreen(
     onOpenAssignTags: (() -> Unit)? = null,
     onBlacklistCurrentTrack: (() -> Unit)? = null,
     onOpenAudiobookBookmarks: (() -> Unit)? = null,
-    onOpenShuffleSettings: (() -> Unit)? = null
+    onOpenShuffleSettings: (() -> Unit)? = null,
+    nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.DEFAULT,
+    onOpenNowPlayingGallery: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -191,8 +195,6 @@ fun ExpandedPlayerScreen(
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var coverExpanded by remember { mutableStateOf(false) }
-    var swipeOffsetX by remember { mutableFloatStateOf(0f) }
-    var swipeOffsetY by remember { mutableFloatStateOf(0f) }
     var swipeDirection by remember { mutableIntStateOf(1) } // 1 = next (R->L), -1 = prev (L->R)
 
     val fallbackPalette = remember(palette) { defaultDynamicPaletteFor(palette) }
@@ -213,7 +215,6 @@ fun ExpandedPlayerScreen(
     val dynPrimary by animateColorAsState(activeDynamic.primary, tween(colorAnimDur), label = "dyn_primary")
     val dynSecondary by animateColorAsState(activeDynamic.secondary, tween(colorAnimDur), label = "dyn_secondary")
     val dynAccent by animateColorAsState(activeDynamic.accent, tween(colorAnimDur), label = "dyn_accent")
-    val dynComplementary by animateColorAsState(activeDynamic.complementary, tween(colorAnimDur), label = "dyn_comp")
     val dynContrast by animateColorAsState(activeDynamic.contrast, tween(colorAnimDur), label = "dyn_contrast")
     val dynTitleTint by animateColorAsState(
         targetValue = if (effects.effectiveDynamicColors && activeDynamic.hasArtwork) {
@@ -224,7 +225,7 @@ fun ExpandedPlayerScreen(
         animationSpec = tween(colorAnimDur),
         label = "dyn_title_tint"
     )
-        // Favorite spring pop state
+    // Favorite spring pop state
     var favPulse by remember { mutableStateOf(false) }
     LaunchedEffect(favPulse) {
         if (favPulse) {
@@ -232,34 +233,6 @@ fun ExpandedPlayerScreen(
             favPulse = false
         }
     }
-
-    val animatedSwipeX by animateFloatAsState(
-        targetValue = swipeOffsetX,
-        animationSpec = if (swipeOffsetX == 0f) {
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        } else tween(1),
-        label = "swipe_drag_follow_x"
-    )
-    val animatedSwipeY by animateFloatAsState(
-        targetValue = swipeOffsetY,
-        animationSpec = if (swipeOffsetY == 0f) {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-        } else tween(1),
-        label = "swipe_drag_follow_y"
-    )
-
-    val artScale by animateFloatAsState(
-        targetValue = when {
-            !effects.effectiveArtworkMotion -> 1f
-            playbackState.isPlaying -> 1.025f
-            else -> 0.955f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "artwork_scale"
-    )
 
     val favScale by animateFloatAsState(
         targetValue = if (favPulse && effects.effectiveAnimations) 1.32f else 1f,
@@ -283,7 +256,7 @@ fun ExpandedPlayerScreen(
         label = "repeat_rotation"
     )
 
-    val shouldPulsePlayAura = playbackState.isPlaying && effects.effectiveAnimations && effects.effectiveLighting
+    val shouldPulsePlayAura = showLyrics && playbackState.isPlaying && effects.effectiveAnimations && effects.effectiveLighting
     val playPulse = if (shouldPulsePlayAura) {
         val infinitePulse = rememberInfiniteTransition(label = "play_aura_transition")
         val anim by infinitePulse.animateFloat(
@@ -308,465 +281,366 @@ fun ExpandedPlayerScreen(
 
     val gestureThreshold = effects.gestureSensitivity.thresholdPx
     val latestOnCollapse by rememberUpdatedState(onCollapse)
-    val latestOnNext by rememberUpdatedState(onNext)
-    val latestOnPrevious by rememberUpdatedState(onPrevious)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                if (!showLyrics && abs(animatedSwipeY) > 1f) {
-                    translationY = animatedSwipeY * 0.25f
+    val renderCallbacks = remember(
+        playbackState.currentContentUri,
+        playbackState.currentTitle,
+        playbackState.currentSubtitle,
+        onTogglePlayPause,
+        onNext,
+        onPrevious,
+        onSeekTo,
+        onVolumeChange,
+        onToggleShuffle,
+        onCycleRepeat,
+        onToggleFavorite,
+        onOpenQueue,
+        onOpenEqualizer,
+        onSeekBy,
+        onOpenAudiobookBookmarks,
+        context
+    ) {
+        NowPlayingRenderCallbacks(
+            onTogglePlayPause = onTogglePlayPause,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onSeekTo = onSeekTo,
+            onVolumeChange = onVolumeChange,
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = onCycleRepeat,
+            onToggleFavorite = onToggleFavorite,
+            onOpenQueue = onOpenQueue,
+            onOpenEqualizer = onOpenEqualizer,
+            onOpenTimer = { showTimerDialog = true },
+            onShare = {
+                playbackState.currentContentUri?.let { uri ->
+                    MediaShareHelper.shareAudioUri(
+                        context = context,
+                        contentUri = uri,
+                        title = playbackState.currentTitle,
+                        subtitle = playbackState.currentSubtitle
+                    )
+                }
+            },
+            onSeekBy = onSeekBy,
+            onOpenBookmarks = onOpenAudiobookBookmarks,
+            onExpandArtwork = { coverExpanded = true },
+            onSwipeCollapse = { latestOnCollapse() },
+            onSwipeLyrics = { showLyrics = true },
+            onSwipeDirectionChange = { dir -> swipeDirection = dir }
+        )
+    }
+
+    @Composable
+    fun HeaderBar(immersiveOverlay: Boolean) {
+        val headerPrimaryTint = if (immersiveOverlay) Color.White else palette.textPrimary
+        val headerSecondaryTint = if (immersiveOverlay) Color.White.copy(alpha = 0.84f) else palette.textSecondary
+        var headerDragY by remember { mutableFloatStateOf(0f) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(showLyrics, gestureThreshold) {
+                    detectVerticalDragGestures(
+                        onDragStart = { headerDragY = 0f },
+                        onDragEnd = {
+                            val th = gestureThreshold * 0.72f
+                            if (headerDragY > th) {
+                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
+                                if (showLyrics) showLyrics = false else latestOnCollapse()
+                            } else if (headerDragY < -th && !showLyrics) {
+                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
+                                showLyrics = true
+                            }
+                            headerDragY = 0f
+                        },
+                        onDragCancel = { headerDragY = 0f },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            headerDragY += dragAmount
+                        }
+                    )
+                },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = {
+                haptics.tick()
+                if (showLyrics) showLyrics = false else onCollapse()
+            }) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (showLyrics) "Volver al reproductor" else "Minimizar reproductor",
+                    tint = headerPrimaryTint,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(dynSecondary.copy(alpha = 0.48f))
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                AnimatedContent(
+                    targetState = showLyrics,
+                    transitionSpec = {
+                        fadeIn(tween(effects.duration(180))) togetherWith fadeOut(tween(effects.duration(140)))
+                    },
+                    label = "player_header_title"
+                ) { lyricsOpen ->
+                    Text(
+                        text = if (lyricsOpen) "Letra sincronizada" else "Reproduciendo ahora",
+                        color = headerSecondaryTint,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
-    ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = {
+                    haptics.tick()
+                    showLyrics = !showLyrics
+                }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "Mostrar letra",
+                        tint = if (showLyrics) dynAccent else headerPrimaryTint
+                    )
+                }
+                Box {
+                    IconButton(onClick = {
+                        haptics.tick()
+                        showOptionsMenu = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Opciones de la canción",
+                            tint = headerPrimaryTint
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOptionsMenu,
+                        onDismissRequest = { showOptionsMenu = false }
+                    ) {
+                        if (onOpenNowPlayingGallery != null) {
+                            DropdownMenuItem(
+                                text = { Text("Diseño de reproducción") },
+                                leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onOpenNowPlayingGallery()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Ver cola de reproducción") },
+                            leadingIcon = { Icon(Icons.Rounded.QueueMusic, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                onOpenQueue()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Ecualizador y efectos") },
+                            leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                onOpenEqualizer()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Temporizador de apagado") },
+                            leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                            onClick = {
+                                showOptionsMenu = false
+                                showTimerDialog = true
+                            }
+                        )
+                        if (onOpenTechInfo != null) {
+                            DropdownMenuItem(
+                                text = { Text("Información técnica de audio") },
+                                leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onOpenTechInfo()
+                                }
+                            )
+                        }
+                        if (onOpenAssignTags != null) {
+                            DropdownMenuItem(
+                                text = { Text("Etiquetas personalizadas") },
+                                leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onOpenAssignTags()
+                                }
+                            )
+                        }
+                        if (onOpenAudiobookBookmarks != null) {
+                            DropdownMenuItem(
+                                text = { Text("Marcadores / Audiolibro") },
+                                leadingIcon = { Icon(Icons.Rounded.Bookmark, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onOpenAudiobookBookmarks()
+                                }
+                            )
+                        }
+                        if (onOpenShuffleSettings != null) {
+                            DropdownMenuItem(
+                                text = { Text("Aleatorio y exclusiones") },
+                                leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onOpenShuffleSettings()
+                                }
+                            )
+                        }
+                        if (onBlacklistCurrentTrack != null) {
+                            DropdownMenuItem(
+                                text = { Text("Excluir de aleatorio") },
+                                leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onBlacklistCurrentTrack()
+                                }
+                            )
+                        }
+                        if (playbackState.currentContentUri != null) {
+                            DropdownMenuItem(
+                                text = { Text("Compartir canción") },
+                                leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                onClick = {
+                                    haptics.tick()
+                                    showOptionsMenu = false
+                                    MediaShareHelper.shareAudioUri(
+                                        context = context,
+                                        contentUri = playbackState.currentContentUri,
+                                        title = playbackState.currentTitle,
+                                        subtitle = playbackState.currentSubtitle
+                                    )
+                                }
+                            )
+                        }
+                        if (canDeleteCurrentTrack) {
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Eliminar del dispositivo",
+                                        color = palette.danger,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteForever,
+                                        contentDescription = null,
+                                        tint = palette.danger
+                                    )
+                                },
+                                onClick = {
+                                    haptics.tick()
+                                    showOptionsMenu = false
+                                    showDeleteConfirmDialog = true
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (!showLyrics) {
+        NowPlayingStyleStage(
+            style = nowPlayingStyle,
+            playbackState = playbackState,
+            progressFlow = progressFlow,
+            isFavorite = isFavorite,
+            activeDynamic = activeDynamic,
+            dynPrimary = dynPrimary,
+            dynSecondary = dynSecondary,
+            dynAccent = dynAccent,
+            dynContrast = dynContrast,
+            dynTitleTint = dynTitleTint,
+            audiobookSpeed = audiobookSpeed,
+            replayGainEnabled = replayGainEnabled,
+            swipeDirection = swipeDirection,
+            callbacks = renderCallbacks,
+            topBarContent = { immersiveOverlay -> HeaderBar(immersiveOverlay) }
+        )
+    } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 22.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Bar (supports vertical swipe down to collapse / close lyrics, swipe up to open lyrics)
-            var headerDragY by remember { mutableFloatStateOf(0f) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pointerInput(showLyrics, gestureThreshold) {
-                        detectVerticalDragGestures(
-                            onDragStart = { headerDragY = 0f },
-                            onDragEnd = {
-                                val th = gestureThreshold * 0.72f
-                                if (headerDragY > th) {
-                                    if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                    if (showLyrics) showLyrics = false else latestOnCollapse()
-                                } else if (headerDragY < -th && !showLyrics) {
-                                    if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                    showLyrics = true
-                                }
-                                headerDragY = 0f
-                            },
-                            onDragCancel = { headerDragY = 0f },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                headerDragY += dragAmount
-                            }
-                        )
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = {
-                    haptics.tick()
-                    if (showLyrics) showLyrics = false else onCollapse()
-                }) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = if (showLyrics) "Volver al reproductor" else "Minimizar reproductor",
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(dynSecondary.copy(alpha = 0.45f))
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AnimatedContent(
-                        targetState = showLyrics,
-                        transitionSpec = {
-                            fadeIn(tween(effects.duration(180))) togetherWith fadeOut(tween(effects.duration(140)))
-                        },
-                        label = "player_header_title"
-                    ) { lyricsOpen ->
-                        Text(
-                            text = if (lyricsOpen) "Letra sincronizada" else "Reproduciendo ahora",
-                            color = palette.textSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = {
-                        haptics.tick()
-                        showLyrics = !showLyrics
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Mostrar letra",
-                            tint = if (showLyrics) dynAccent else palette.textPrimary
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = {
-                            haptics.tick()
-                            showOptionsMenu = true
-                        }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Opciones de la canción",
-                                tint = palette.textPrimary
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showOptionsMenu,
-                            onDismissRequest = { showOptionsMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Ver cola de reproducción") },
-                                leadingIcon = { Icon(Icons.Rounded.QueueMusic, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    onOpenQueue()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Ecualizador y efectos") },
-                                leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    onOpenEqualizer()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Temporizador de apagado") },
-                                leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
-                                onClick = {
-                                    showOptionsMenu = false
-                                    showTimerDialog = true
-                                }
-                            )
-                            if (onOpenTechInfo != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Información técnica de audio") },
-                                    leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        onOpenTechInfo()
-                                    }
-                                )
-                            }
-                            if (onOpenAssignTags != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Etiquetas personalizadas") },
-                                    leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        onOpenAssignTags()
-                                    }
-                                )
-                            }
-                            if (onOpenAudiobookBookmarks != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Marcadores / Audiolibro") },
-                                    leadingIcon = { Icon(Icons.Rounded.Bookmark, contentDescription = null) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        onOpenAudiobookBookmarks()
-                                    }
-                                )
-                            }
-                            if (onOpenShuffleSettings != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Aleatorio y exclusiones") },
-                                    leadingIcon = { Icon(Icons.Rounded.Shuffle, contentDescription = null) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        onOpenShuffleSettings()
-                                    }
-                                )
-                            }
-                            if (onBlacklistCurrentTrack != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Excluir de aleatorio") },
-                                    leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        onBlacklistCurrentTrack()
-                                    }
-                                )
-                            }
-                            if (playbackState.currentContentUri != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Compartir canción") },
-                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                                    onClick = {
-                                        haptics.tick()
-                                        showOptionsMenu = false
-                                        MediaShareHelper.shareAudioUri(
-                                            context = context,
-                                            contentUri = playbackState.currentContentUri,
-                                            title = playbackState.currentTitle,
-                                            subtitle = playbackState.currentSubtitle
-                                        )
-                                    }
-                                )
-                            }
-                            if (canDeleteCurrentTrack) {
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "Eliminar del dispositivo",
-                                            color = palette.danger,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteForever,
-                                            contentDescription = null,
-                                            tint = palette.danger
-                                        )
-                                    },
-                                    onClick = {
-                                        haptics.tick()
-                                        showOptionsMenu = false
-                                        showDeleteConfirmDialog = true
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            HeaderBar(immersiveOverlay = false)
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            if (showLyrics) {
-                LiquidGlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    cornerRadius = 26.dp,
-                    strong = true,
-                    tier = LumaGlassTier.MODAL
-                ) {
-                    if (lyrics.isEmpty()) {
-                        Box(
-                                                        modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(gestureThreshold) {
-                                    var dragY = 0f
-                                    detectVerticalDragGestures(
-                                        onDragStart = { dragY = 0f },
-                                        onDragEnd = {
-                                            if (dragY > gestureThreshold * 0.8f) {
-                                                haptics.tick()
-                                                showLyrics = false
-                                            }
-                                            dragY = 0f
-                                        },
-                                        onVerticalDrag = { change, amount ->
-                                            change.consume()
-                                            dragY += amount
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                cornerRadius = 26.dp,
+                strong = true,
+                tier = LumaGlassTier.MODAL
+            ) {
+                if (lyrics.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(gestureThreshold) {
+                                var dragY = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragY = 0f },
+                                    onDragEnd = {
+                                        if (dragY > gestureThreshold * 0.8f) {
+                                            haptics.tick()
+                                            showLyrics = false
                                         }
-                                    )
-                                }
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No se encontró letra local (.lrc) ni etiqueta incrustada para esta pista.\n\nDesliza hacia abajo para volver.",
-                                color = palette.textSecondary,
-                                textAlign = TextAlign.Center,
-                                fontSize = 14.sp
-                            )
-                        }
-                    } else {
-                        ExpandedLyricsList(
-                            lyrics = lyrics,
-                            progressFlow = progressFlow,
-                            accentColor = dynAccent,
-                            secondaryColor = dynSecondary,
-                            autoScrollEnabled = lyricsAutoScroll,
-                            karaokeEnabled = lyricsKaraoke,
-                            fontScale = lyricsFontScale,
-                            onToggleAutoScroll = onToggleLyricsAutoScroll,
-                            onRequestCloseLyrics = {
-                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                showLyrics = false
-                            },
-                            onSeekTo = { timeMs ->
-                                haptics.tick()
-                                onSeekTo(timeMs)
+                                        dragY = 0f
+                                    },
+                                    onVerticalDrag = { change, amount ->
+                                        change.consume()
+                                        dragY += amount
+                                    }
+                                )
                             }
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No se encontró letra local (.lrc) ni etiqueta incrustada para esta pista.\n\nDesliza hacia abajo para volver.",
+                            color = palette.textSecondary,
+                            textAlign = TextAlign.Center,
+                            fontSize = 14.sp
                         )
                     }
-                }
-            } else {
-                // Protagonist Artwork with unified X (skip track) / Y (collapse or open lyrics) directional gesture
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .pointerInput(playbackState.currentMediaId, gestureThreshold) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val touchSlop = viewConfiguration.touchSlop
-                                var accumX = 0f
-                                var accumY = 0f
-                                var lockedAxis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
-                                var prevPos = down.position
-
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        if (lockedAxis == 1) {
-                                            if (accumX < -gestureThreshold) {
-                                                swipeDirection = 1
-                                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                                latestOnNext()
-                                            } else if (accumX > gestureThreshold) {
-                                                swipeDirection = -1
-                                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                                latestOnPrevious()
-                                            }
-                                        } else if (lockedAxis == 2) {
-                                            val vThresh = gestureThreshold * 0.9f
-                                            if (accumY > vThresh) {
-                                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                                latestOnCollapse()
-                                            } else if (accumY < -vThresh) {
-                                                if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
-                                                showLyrics = true
-                                            }
-                                        }
-                                        swipeOffsetX = 0f
-                                        swipeOffsetY = 0f
-                                        break
-                                    }
-
-                                    val delta = change.position - prevPos
-                                    prevPos = change.position
-                                    accumX += delta.x
-                                    accumY += delta.y
-
-                                    if (lockedAxis == 0) {
-                                        if (abs(accumX) > touchSlop && abs(accumX) > abs(accumY) * 1.15f) {
-                                            lockedAxis = 1
-                                        } else if (abs(accumY) > touchSlop && abs(accumY) > abs(accumX) * 1.15f) {
-                                            lockedAxis = 2
-                                        }
-                                    }
-
-                                    if (lockedAxis == 1) {
-                                        change.consume()
-                                        swipeOffsetX = accumX.coerceIn(-360f, 360f)
-                                    } else if (lockedAxis == 2) {
-                                        change.consume()
-                                        swipeOffsetY = accumY.coerceIn(-240f, 240f)
-                                    }
-                                }
-                            }
+                } else {
+                    ExpandedLyricsList(
+                        lyrics = lyrics,
+                        progressFlow = progressFlow,
+                        accentColor = dynAccent,
+                        secondaryColor = dynSecondary,
+                        autoScrollEnabled = lyricsAutoScroll,
+                        karaokeEnabled = lyricsKaraoke,
+                        fontScale = lyricsFontScale,
+                        onToggleAutoScroll = onToggleLyricsAutoScroll,
+                        onRequestCloseLyrics = {
+                            if (effects.effectiveGestureHaptics) haptics.impact() else haptics.tick()
+                            showLyrics = false
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (effects.effectiveLighting) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        dynPrimary.copy(alpha = if (playbackState.isPlaying) 0.44f else 0.24f),
-                                        dynSecondary.copy(alpha = if (playbackState.isPlaying) 0.16f else 0.08f),
-                                        Color.Transparent
-                                    ),
-                                    radius = size.minDimension * 0.56f
-                                ),
-                                radius = size.minDimension * 0.56f
-                            )
+                        onSeekTo = { timeMs ->
+                            haptics.tick()
+                            onSeekTo(timeMs)
                         }
-                    }
-
-                    AnimatedContent(
-                        targetState = Triple(
-                            playbackState.currentMediaId,
-                            playbackState.currentArtUri,
-                            playbackState.currentTitle
-                        ),
-                        transitionSpec = {
-                            val dur = effects.duration(300)
-                            if (!effects.effectiveAnimations) {
-                                fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-                            } else {
-                                (slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { width ->
-                                    if (swipeDirection >= 0) width / 3 else -width / 3
-                                } + fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.93f))
-                                    .togetherWith(
-                                        slideOutHorizontally(tween(dur, easing = FastOutSlowInEasing)) { width ->
-                                            if (swipeDirection >= 0) -width / 3 else width / 3
-                                        } + fadeOut(tween((dur - 40).coerceAtLeast(60))) + scaleOut(tween(dur), targetScale = 0.91f)
-                                    )
-                            }
-                        },
-                        label = "artwork_directional_transition"
-                    ) { (_, artUri, title) ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.84f)
-                                .aspectRatio(1f)
-                                .graphicsLayer {
-                                    translationX = animatedSwipeX
-                                    rotationZ = animatedSwipeX * 0.016f
-                                    scaleX = artScale
-                                    scaleY = artScale
-                                    alpha = (1f - abs(animatedSwipeX) / 680f).coerceIn(0.65f, 1f)
-                                }
-                                .shadow(
-                                    elevation = if (effects.effectiveLighting) 30.dp else 10.dp,
-                                    shape = RoundedCornerShape(30.dp),
-                                    ambientColor = dynPrimary,
-                                    spotColor = dynSecondary
-                                )
-                                .lumaRgbGlowBorder(
-                                    enabled = effects.effectiveLighting,
-                                    cornerRadius = 30.dp,
-                                    borderWidth = 2.2.dp,
-                                    glowSpread = 6.dp,
-                                    dynamicPalette = activeDynamic,
-                                    animate = playbackState.isPlaying,
-                                    alphaMultiplier = if (playbackState.isPlaying) 0.96f else 0.45f
-                                )
-                                .clip(RoundedCornerShape(30.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    haptics.tick()
-                                    coverExpanded = true
-                                }
-                        ) {
-                            ArtworkThumbnail(
-                                artUri = artUri,
-                                title = title,
-                                modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 30.dp,
-                                targetSizeDp = 320.dp,
-                                enableCrossfade = true
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(12.dp)
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.42f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Fullscreen,
-                                    contentDescription = "Ampliar portada",
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
 

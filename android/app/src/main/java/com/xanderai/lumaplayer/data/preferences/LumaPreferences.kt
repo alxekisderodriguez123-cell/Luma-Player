@@ -23,6 +23,7 @@ import com.xanderai.lumaplayer.data.model.HomeSectionId
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MotionIntensity
+import com.xanderai.lumaplayer.data.model.NowPlayingStyle
 import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.data.model.QueueBehavior
 import com.xanderai.lumaplayer.data.model.QuickActionId
@@ -54,6 +55,7 @@ data class AppSettings(
     val cardTransparency: Float = 0.65f,     // 0.15f..1.0f
     val glassBlurLevel: Float = 0.72f,       // 0f..1f -> backdrop crystal blur intensity
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
+    val nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.DEFAULT,
     val animationsEnabled: Boolean = true,
     val motionIntensity: MotionIntensity = MotionIntensity.FULL,
     val reducedMotion: Boolean = false,
@@ -143,6 +145,7 @@ class LumaPreferences(private val context: Context) {
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val GLASS_BLUR_LEVEL = floatPreferencesKey("glass_blur_level")
         val LIQUID_GLASS_MODE = stringPreferencesKey("liquid_glass_mode")
+        val NOW_PLAYING_STYLE = stringPreferencesKey("now_playing_style")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val MOTION_INTENSITY = stringPreferencesKey("motion_intensity")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
@@ -254,6 +257,7 @@ class LumaPreferences(private val context: Context) {
             liquidGlassMode = runCatching {
                 LiquidGlassMode.valueOf(prefs[Keys.LIQUID_GLASS_MODE] ?: LiquidGlassMode.FULL.name)
             }.getOrDefault(LiquidGlassMode.FULL),
+            nowPlayingStyle = NowPlayingStyle.fromId(prefs[Keys.NOW_PLAYING_STYLE]),
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             motionIntensity = runCatching {
                 MotionIntensity.valueOf(prefs[Keys.MOTION_INTENSITY] ?: MotionIntensity.FULL.name)
@@ -446,6 +450,10 @@ class LumaPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.LIQUID_GLASS_MODE] = mode.name }
     }
 
+    suspend fun setNowPlayingStyle(style: NowPlayingStyle) {
+        context.dataStore.edit { it[Keys.NOW_PLAYING_STYLE] = style.id }
+    }
+
     suspend fun setAnimationsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ANIMATIONS_ENABLED] = enabled }
     }
@@ -608,6 +616,7 @@ class LumaPreferences(private val context: Context) {
             it[Keys.CARD_TRANSPARENCY] = 0.65f
             it[Keys.GLASS_BLUR_LEVEL] = 0.72f
             it[Keys.LIQUID_GLASS_MODE] = LiquidGlassMode.FULL.name
+            it[Keys.NOW_PLAYING_STYLE] = NowPlayingStyle.DEFAULT.id
             it[Keys.ANIMATIONS_ENABLED] = true
             it[Keys.MOTION_INTENSITY] = MotionIntensity.FULL.name
             it[Keys.REDUCED_MOTION] = false
@@ -824,6 +833,7 @@ class LumaPreferences(private val context: Context) {
             put("cardTransparency", s.cardTransparency.toDouble())
             put("glassBlurLevel", s.glassBlurLevel.toDouble())
             put("liquidGlassMode", s.liquidGlassMode.name)
+            put("nowPlayingStyle", s.nowPlayingStyle.id)
             put("animationsEnabled", s.animationsEnabled)
             put("motionIntensity", s.motionIntensity.name)
             put("reducedMotion", s.reducedMotion)
@@ -913,6 +923,9 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("glassBlurLevel")) prefs[Keys.GLASS_BLUR_LEVEL] = settingsObj.optDouble("glassBlurLevel", 0.72).toFloat().coerceIn(0f, 1f)
                 runCatching { LiquidGlassMode.valueOf(settingsObj.optString("liquidGlassMode")) }.getOrNull()?.let {
                     prefs[Keys.LIQUID_GLASS_MODE] = it.name
+                }
+                if (settingsObj.has("nowPlayingStyle")) {
+                    prefs[Keys.NOW_PLAYING_STYLE] = NowPlayingStyle.fromId(settingsObj.optString("nowPlayingStyle")).id
                 }
                 if (settingsObj.has("animationsEnabled")) prefs[Keys.ANIMATIONS_ENABLED] = settingsObj.optBoolean("animationsEnabled", true)
                 runCatching { MotionIntensity.valueOf(settingsObj.optString("motionIntensity")) }.getOrNull()?.let {

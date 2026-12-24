@@ -273,9 +273,9 @@ fun QueueScreen(
                     )
                     Text(
                         text = if (playbackState.shuffleEnabled) {
-                            "Aleatorio: ${playbackState.activeShuffleMode.label}"
+                            "Aleatorio activado · ${playbackState.activeShuffleMode.label}"
                         } else {
-                            "Aleatorio: ${playbackState.activeShuffleMode.label} (en pausa)"
+                            "Aleatorio desactivado (${playbackState.activeShuffleMode.label})"
                         },
                         color = if (playbackState.shuffleEnabled) resolvedAccent else palette.textSecondary,
                         fontSize = 11.sp,

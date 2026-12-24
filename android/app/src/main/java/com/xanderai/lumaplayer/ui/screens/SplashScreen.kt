@@ -68,8 +68,8 @@ fun SplashScreen(onFinished: () -> Unit) {
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    Color(0x4064E7FF),
-                                    Color(0x28C084FC),
+                                    Color(0x44E7B668),
+                                    Color(0x2867D8BC),
                                     Color.Transparent
                                 )
                             )
@@ -84,6 +84,14 @@ fun SplashScreen(onFinished: () -> Unit) {
                     color = palette.textPrimary,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "NAUTILUS EDITION",
+                    color = Color(0xFFE7B668),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.4.sp
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(

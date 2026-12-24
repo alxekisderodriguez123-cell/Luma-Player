@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -51,6 +52,7 @@ import coil.request.videoFrameMillis
 import com.xanderai.lumaplayer.data.model.AccentPreset
 import com.xanderai.lumaplayer.data.model.CustomBackgroundType
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
+import com.xanderai.lumaplayer.data.model.NowPlayingStyle
 import com.xanderai.lumaplayer.data.model.PresetBackgroundCategory
 import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.data.model.ThemeMode
@@ -82,11 +84,14 @@ internal fun SettingsAppearanceSection(
     onSetCardTransparency: (Float) -> Unit,
     onSetGlassBlurLevel: (Float) -> Unit,
     onSetAccentPreset: (AccentPreset) -> Unit,
+    onOpenNowPlayingGallery: (NowPlayingStyle?) -> Unit,
+    onResetDefaultNowPlayingStyle: () -> Unit,
     onRestoreDefaultAppearance: () -> Unit
 ) {
     val palette = LocalLumaPalette.current
     val highlightAppearance = highlightedTargetKey == "sec_appearance"
     val highlightBg = highlightedTargetKey == "row_custom_bg"
+    val highlightNowPlaying = highlightedTargetKey == "row_now_playing_style"
 
     SectionLabel("Apariencia")
 
@@ -177,6 +182,20 @@ internal fun SettingsAppearanceSection(
             selectedPreset = settings.accentPreset,
             haptics = haptics,
             onSetAccentPreset = onSetAccentPreset
+        )
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+        SettingsNowPlayingStyleBlock(
+            activeStyle = settings.nowPlayingStyle,
+            highlight = highlightNowPlaying,
+            bringIntoViewRequester = requesterFor("row_now_playing_style"),
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            settingsAccent = settingsAccent,
+            haptics = haptics,
+            onOpenGallery = onOpenNowPlayingGallery,
+            onResetDefault = onResetDefaultNowPlayingStyle
         )
 
         Row(
@@ -796,6 +815,178 @@ private fun SettingsAccentColorsBlock(
                             haptics.tick()
                             onSetAccentPreset(preset)
                         }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SettingsNowPlayingStyleBlock(
+    activeStyle: NowPlayingStyle,
+    highlight: Boolean,
+    bringIntoViewRequester: BringIntoViewRequester,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onOpenGallery: (NowPlayingStyle?) -> Unit,
+    onResetDefault: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val previewStrip = remember {
+        listOf(
+            NowPlayingStyle.CLASSIC_AUREO,
+            NowPlayingStyle.VINYL_NEEDLE,
+            NowPlayingStyle.IMMERSIVE_FULL_COVER,
+            NowPlayingStyle.CIRCULAR_AUREO_RING
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .settingsSectionHighlight(highlight, settingsAccent, 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Diseño de reproducción",
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Actual: ${activeStyle.title} · ${NowPlayingStyle.entries.size} diseños disponibles",
+                    color = palette.textMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(pillContainerBg)
+                    .border(1.dp, pillContainerBorder, CircleShape)
+                    .clickable {
+                        haptics.tick()
+                        onOpenGallery(null)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = null,
+                    tint = settingsAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Galería",
+                    color = settingsAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            previewStrip.forEach { style ->
+                val isSelected = activeStyle == style
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            haptics.tick()
+                            onOpenGallery(style)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.76f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0B1117))
+                            .border(
+                                width = if (isSelected) 1.8.dp else 1.dp,
+                                color = if (isSelected) settingsAccent else pillContainerBorder,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                    ) {
+                        NowPlayingStyleMiniature(
+                            style = style,
+                            accentColor = settingsAccent,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(settingsAccent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF07131C),
+                                    modifier = Modifier.size(10.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = style.badge,
+                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (activeStyle != NowPlayingStyle.DEFAULT) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        haptics.tick()
+                        onResetDefault()
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = "Volver a Clásico Áureo (predeterminado)",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }

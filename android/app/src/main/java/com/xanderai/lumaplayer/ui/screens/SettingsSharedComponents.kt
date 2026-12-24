@@ -74,6 +74,7 @@ internal fun buildSettingsSearchIndex(
     add(SettingsSearchEntry("custom_bg", "Apariencia", "Fondos y galería animada", "Estáticos, animados en bucle o archivo propio", "fondo personalizado predeterminado imagen gif video movimiento dinamico galeria estaticos animados eclipse", "row_custom_bg"))
     add(SettingsSearchEntry("bg_blur", "Apariencia", "Desenfoque y brillo de fondo", "Desenfoque, oscurecimiento, brillo y opacidad cristal", "blur desenfoque opacidad brillo oscurecimiento liquid glass", "sec_appearance"))
     add(SettingsSearchEntry("accent", "Apariencia", "Acento de color", "Paleta de colores del reproductor", "color acento rgb tema paleta", "sec_appearance"))
+    add(SettingsSearchEntry("now_playing_style", "Apariencia", "Diseño de reproducción", "6 estilos visuales para la pantalla Now Playing", "now playing reproductor estilos vinilo onda anillo tarjeta cristal inmersivo clasico galeria", "row_now_playing_style"))
     add(SettingsSearchEntry("restore_appearance", "Apariencia", "Restaurar apariencia", "Volver al aspecto predeterminado", "restaurar reset apariencia", "sec_appearance"))
     add(SettingsSearchEntry("animations", "Movimiento y 3D", "Animaciones globales", "Transiciones y fluidez de la interfaz", "animaciones transiciones fps fluidez", "sec_motion"))
     add(SettingsSearchEntry("library_style", "Movimiento y 3D", "Estilo de visualización", "Cover Flow, Rueda 3D o Tradicional", "cover flow rueda 3d tradicional estilo biblioteca", "sec_motion"))

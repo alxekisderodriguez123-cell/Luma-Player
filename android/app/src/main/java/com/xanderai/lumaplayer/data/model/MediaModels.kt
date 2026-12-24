@@ -106,6 +106,59 @@ enum class LiquidGlassMode(
     )
 }
 
+enum class NowPlayingStyle(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val badge: String
+) {
+    CLASSIC_AUREO(
+        id = "classic_aureo",
+        title = "Clásico Áureo",
+        subtitle = "Carátula protagonista con halo y barra clásica",
+        badge = "Predeterminado"
+    ),
+    VINYL_NEEDLE(
+        id = "vinyl_needle",
+        title = "Vinilo & Aguja",
+        subtitle = "Disco giratorio con surcos, cristal y aguja",
+        badge = "Vinilo"
+    ),
+    IMMERSIVE_FULL_COVER(
+        id = "immersive_full_cover",
+        title = "Inmersivo Full-Cover",
+        subtitle = "Portada expandida superior fundida con degradado",
+        badge = "Inmersivo"
+    ),
+    WAVE_SPECTRUM_AUREO(
+        id = "wave_spectrum_aureo",
+        title = "Onda & Espectro Áureo",
+        subtitle = "Onda dorada interactiva con tiempos integrados",
+        badge = "Onda"
+    ),
+    FLOATING_GLASS_CARD(
+        id = "floating_glass_card",
+        title = "Tarjeta Flotante Cristal",
+        subtitle = "Panel Liquid Glass elevado sobre el fondo activo",
+        badge = "Cristal"
+    ),
+    CIRCULAR_AUREO_RING(
+        id = "circular_aureo_ring",
+        title = "Anillo Áureo Circular",
+        subtitle = "Carátula circular con arco de progreso táctil",
+        badge = "Anillo"
+    );
+
+    companion object {
+        val DEFAULT: NowPlayingStyle = CLASSIC_AUREO
+
+        fun fromId(raw: String?): NowPlayingStyle {
+            if (raw.isNullOrBlank()) return DEFAULT
+            return entries.find { it.id == raw || it.name == raw } ?: DEFAULT
+        }
+    }
+}
+
 enum class SortOrder(val label: String) {
     TITLE("Título"),
     ARTIST("Artista"),

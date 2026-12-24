@@ -76,6 +76,7 @@ import com.xanderai.lumaplayer.data.model.EqualizerState
 import com.xanderai.lumaplayer.data.model.LyricLine
 import com.xanderai.lumaplayer.data.model.MediaKind
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
+import com.xanderai.lumaplayer.data.model.NowPlayingStyle
 import com.xanderai.lumaplayer.data.model.ShuffleConfig
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
 import com.xanderai.lumaplayer.data.preferences.AppSettings
@@ -102,6 +103,7 @@ import com.xanderai.lumaplayer.ui.screens.HomeLayoutCustomizerDialog
 import com.xanderai.lumaplayer.ui.screens.HomeScreen
 import com.xanderai.lumaplayer.ui.screens.ListeningStatsScreen
 import com.xanderai.lumaplayer.ui.screens.MusicLibraryScreen
+import com.xanderai.lumaplayer.ui.screens.NowPlayingGalleryDialog
 import com.xanderai.lumaplayer.ui.screens.PlaylistsScreen
 import com.xanderai.lumaplayer.ui.screens.QueueScreen
 import com.xanderai.lumaplayer.ui.screens.QuickActionsCustomizerDialog
@@ -233,6 +235,7 @@ fun LumaNavHost(
     var showHomeLayoutDialog by remember { mutableStateOf(false) }
     var showQuickActionsDialog by remember { mutableStateOf(false) }
     var isBackgroundGalleryOpen by remember { mutableStateOf(false) }
+    var showNowPlayingGalleryFromPlayer by remember { mutableStateOf(false) }
 
     // Permanent deletion states & launchers
     var pendingDeleteTrack by remember { mutableStateOf<AudioTrack?>(null) }
@@ -673,7 +676,8 @@ fun LumaNavHost(
         }
     }
 
-    val shouldPauseBackdrop = isBackgroundGalleryOpen || isFullscreenVideoRoute || currentRoute == "splash"
+    val shouldPauseBackdrop =
+        isBackgroundGalleryOpen || showNowPlayingGalleryFromPlayer || isFullscreenVideoRoute || currentRoute == "splash"
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -1217,6 +1221,16 @@ fun LumaNavHost(
                                     app.preferences.resetToDefaultBackground()
                                 }
                             },
+                            onSetNowPlayingStyle = { style ->
+                                scope.launch { app.preferences.setNowPlayingStyle(style) }
+                            },
+                            onResetDefaultNowPlayingStyle = {
+                                scope.launch { app.preferences.setNowPlayingStyle(NowPlayingStyle.DEFAULT) }
+                            },
+                            currentPlaybackState = playbackState,
+                            currentProgressFlow = app.playbackController.progressState,
+                            currentTrackIsFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
+                            currentDynamicPalette = dynamicPalette,
                             onGalleryVisibilityChanged = { visible ->
                                 isBackgroundGalleryOpen = visible
                             },
@@ -1498,7 +1512,9 @@ fun LumaNavHost(
                             onOpenAssignTags = currentAudioTrack?.let { t -> { assignTagsTracks = listOf(t) } },
                             onBlacklistCurrentTrack = currentAudioTrack?.let { t -> { scope.launch { app.repository.blacklistTrack(t) } } },
                             onOpenAudiobookBookmarks = if (currentAudioTrack != null) ({ showBookmarksDialog = true }) else null,
-                            onOpenShuffleSettings = { showShuffleDialog = true }
+                            onOpenShuffleSettings = { showShuffleDialog = true },
+                            nowPlayingStyle = settings.nowPlayingStyle,
+                            onOpenNowPlayingGallery = { showNowPlayingGalleryFromPlayer = true }
                         )
                     }
 
@@ -1871,6 +1887,25 @@ fun LumaNavHost(
             onDismiss = { showQuickActionsDialog = false },
             onUpdateActions = { actions -> scope.launch { app.preferences.setEnabledQuickActions(actions) } },
             onRestoreDefaults = { scope.launch { app.preferences.restoreDefaultQuickActions() } }
+        )
+    }
+
+    if (showNowPlayingGalleryFromPlayer) {
+        NowPlayingGalleryDialog(
+            activeStyle = settings.nowPlayingStyle,
+            playbackState = playbackState,
+            progressFlow = app.playbackController.progressState,
+            isFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
+            dynamicPalette = dynamicPalette,
+            audiobookSpeed = settings.audiobookSpeed,
+            replayGainEnabled = settings.replayGainEnabled,
+            onApplyStyle = { style ->
+                scope.launch { app.preferences.setNowPlayingStyle(style) }
+            },
+            onResetToDefault = {
+                scope.launch { app.preferences.setNowPlayingStyle(NowPlayingStyle.DEFAULT) }
+            },
+            onDismiss = { showNowPlayingGalleryFromPlayer = false }
         )
     }
 }

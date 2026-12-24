@@ -47,11 +47,15 @@ import com.xanderai.lumaplayer.data.backup.RemoteBackupSummary
 import com.xanderai.lumaplayer.data.model.AccentPreset
 import com.xanderai.lumaplayer.data.model.AudioTrack
 import com.xanderai.lumaplayer.data.model.DuplicateGroup
+import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.GestureSensitivity
 import com.xanderai.lumaplayer.data.model.LibraryViewStyle
 import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.MotionIntensity
+import com.xanderai.lumaplayer.data.model.NowPlayingStyle
+import com.xanderai.lumaplayer.data.model.PlaybackProgress
+import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.QueueBehavior
 import com.xanderai.lumaplayer.data.model.SleepTimerState
 import com.xanderai.lumaplayer.data.model.ThemeMode
@@ -63,6 +67,8 @@ import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -165,6 +171,12 @@ fun SettingsScreen(
     onOpenStats: () -> Unit = {},
     onSetPresetBackground: (String) -> Unit = {},
     onResetDefaultBackground: () -> Unit = {},
+    onSetNowPlayingStyle: (NowPlayingStyle) -> Unit = {},
+    onResetDefaultNowPlayingStyle: () -> Unit = {},
+    currentPlaybackState: PlaybackUiState = PlaybackUiState(),
+    currentProgressFlow: StateFlow<PlaybackProgress>? = null,
+    currentTrackIsFavorite: Boolean = false,
+    currentDynamicPalette: DynamicArtworkPalette? = null,
     onGalleryVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val palette = LocalLumaPalette.current
@@ -184,11 +196,13 @@ fun SettingsScreen(
     var showFailedTracksDialog by remember { mutableStateOf(false) }
     var showBackgroundGallery by remember { mutableStateOf(false) }
     var galleryInitialPreviewId by remember { mutableStateOf<String?>(null) }
+    var showNowPlayingGallery by remember { mutableStateOf(false) }
+    var nowPlayingInitialPreview by remember { mutableStateOf<NowPlayingStyle?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var highlightedTargetKey by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(showBackgroundGallery) {
-        onGalleryVisibilityChanged(showBackgroundGallery)
+    LaunchedEffect(showBackgroundGallery, showNowPlayingGallery) {
+        onGalleryVisibilityChanged(showBackgroundGallery || showNowPlayingGallery)
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -329,6 +343,11 @@ fun SettingsScreen(
             onSetCardTransparency = onSetCardTransparency,
             onSetGlassBlurLevel = onSetGlassBlurLevel,
             onSetAccentPreset = onSetAccentPreset,
+            onOpenNowPlayingGallery = { previewStyle ->
+                nowPlayingInitialPreview = previewStyle
+                showNowPlayingGallery = true
+            },
+            onResetDefaultNowPlayingStyle = onResetDefaultNowPlayingStyle,
             onRestoreDefaultAppearance = onRestoreDefaultAppearance
         )
 
@@ -653,6 +672,26 @@ fun SettingsScreen(
             onDismiss = {
                 showBackgroundGallery = false
                 galleryInitialPreviewId = null
+            }
+        )
+    }
+
+    if (showNowPlayingGallery) {
+        val fallbackProgressFlow = remember { MutableStateFlow(PlaybackProgress()) }
+        NowPlayingGalleryDialog(
+            activeStyle = settings.nowPlayingStyle,
+            playbackState = currentPlaybackState,
+            progressFlow = currentProgressFlow ?: fallbackProgressFlow,
+            isFavorite = currentTrackIsFavorite,
+            dynamicPalette = currentDynamicPalette,
+            audiobookSpeed = settings.audiobookSpeed,
+            replayGainEnabled = settings.replayGainEnabled,
+            initialPreviewStyle = nowPlayingInitialPreview,
+            onApplyStyle = onSetNowPlayingStyle,
+            onResetToDefault = onResetDefaultNowPlayingStyle,
+            onDismiss = {
+                showNowPlayingGallery = false
+                nowPlayingInitialPreview = null
             }
         )
     }

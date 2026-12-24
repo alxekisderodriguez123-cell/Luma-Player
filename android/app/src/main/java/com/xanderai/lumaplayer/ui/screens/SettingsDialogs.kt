@@ -168,8 +168,8 @@ internal fun SettingsAboutDialog(
         title = { Text("Aureo Player") },
         text = {
             Text(
-                "Reproductor multimedia personal local-first diseñado con estética Liquid Glass.\n\n" +
-                    "Versión 1.0.0 · Ecosistema XanderAI.\n" +
+                "Reproductor multimedia personal local-first diseñado con estética Liquid Glass e identidad visual Nautilus.\n\n" +
+                    "Aureo Player · Nautilus Edition (v1.0.0) · Ecosistema XanderAI.\n" +
                     "Sin publicidad, sin suscripciones y sin servidores externos: tu música y tus vídeos siempre permanecen en tu dispositivo."
             )
         },

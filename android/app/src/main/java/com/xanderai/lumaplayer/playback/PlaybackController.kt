@@ -346,9 +346,13 @@ class PlaybackController(
             blacklist = latestBlacklist
         )
         if (shuffled.isEmpty()) return
-        mediaController?.shuffleModeEnabled = false
-        _uiState.update { it.copy(activeShuffleMode = ShuffleMode.SMART, shuffleEnabled = true) }
+        _uiState.update { it.copy(activeShuffleMode = ShuffleMode.SMART) }
         playTracks(shuffled, 0)
+        mediaController?.let { controller ->
+            controller.shuffleModeEnabled = true
+            _uiState.update { it.copy(shuffleEnabled = controller.shuffleModeEnabled) }
+            persistSessionSnapshot()
+        }
     }
 
     fun playAlbumShuffle(sourceTracks: List<AudioTrack>) {
@@ -361,16 +365,20 @@ class PlaybackController(
         if (queueTracks.isEmpty()) return
         albumOrder.firstOrNull()?.let { playedAlbumKeys.add(it) }
         if (playedAlbumKeys.size >= albumOrder.size) playedAlbumKeys.clear()
+        // Keep queue grouped by shuffled albums; Media3 sequential order walks each album cleanly
         mediaController?.shuffleModeEnabled = false
-        _uiState.update { it.copy(activeShuffleMode = ShuffleMode.ALBUM, shuffleEnabled = true) }
+        _uiState.update { it.copy(activeShuffleMode = ShuffleMode.ALBUM, shuffleEnabled = false) }
         playTracks(queueTracks, 0)
+        persistSessionSnapshot()
     }
 
     fun shuffleCurrentQueueNow() {
+        val controller = mediaController ?: return
         val currentQueue = _uiState.value.queue
         if (currentQueue.size <= 1) return
         val allTracksMap = repository.audioTracks.value.associateBy { it.id }
-        val activeIdx = _uiState.value.currentQueueIndex.coerceIn(0, currentQueue.lastIndex)
+        val activeIdx = (controller.currentMediaItemIndex.takeIf { it in currentQueue.indices }
+            ?: _uiState.value.currentQueueIndex).coerceIn(0, currentQueue.lastIndex)
         val activeItem = currentQueue[activeIdx]
         val otherAudioTracks = currentQueue.filterIndexed { idx, item ->
             idx != activeIdx && item.kind == MediaKind.AUDIO
@@ -393,9 +401,27 @@ class PlaybackController(
                 blacklist = latestBlacklist
             )
         }
-        val finalQueue = listOf(activeItem) + shuffledTail.map { it.toQueueItem() }
-        val posMs = mediaController?.currentPosition ?: _progressState.value.positionMs
-        playQueueItems(finalQueue, 0, startPositionMs = posMs)
+        val tailQueueItems = shuffledTail.map { it.toQueueItem() }
+        // Reorder surrounding items in-place without calling setMediaItems on the active track
+        val totalCount = controller.mediaItemCount
+        if (activeIdx in 0 until totalCount) {
+            for (i in (totalCount - 1) downTo (activeIdx + 1)) {
+                controller.removeMediaItem(i)
+            }
+            for (i in (activeIdx - 1) downTo 0) {
+                controller.removeMediaItem(i)
+            }
+            controller.addMediaItems(tailQueueItems.map { it.toMediaItem() })
+            val finalQueue = listOf(activeItem) + tailQueueItems
+            _uiState.update {
+                it.copy(
+                    queue = finalQueue,
+                    currentQueueIndex = controller.currentMediaItemIndex.coerceAtLeast(0)
+                )
+            }
+            scope.launch { repository.saveQueue(finalQueue) }
+            persistSessionSnapshot()
+        }
     }
 
     fun resumeAudioFromSavedPosition(track: AudioTrack) {
@@ -689,19 +715,14 @@ class PlaybackController(
 
     fun toggleShuffle() {
         val controller = mediaController ?: return
-        val nextEnabled = !(_uiState.value.shuffleEnabled)
-        if (nextEnabled && shuffleConfig.mode != ShuffleMode.STANDARD && _uiState.value.queue.size > 1) {
-            controller.shuffleModeEnabled = false
-            _uiState.update { it.copy(shuffleEnabled = true, activeShuffleMode = shuffleConfig.mode) }
-            shuffleCurrentQueueNow()
-        } else {
-            controller.shuffleModeEnabled = nextEnabled
-            _uiState.update {
-                it.copy(
-                    shuffleEnabled = controller.shuffleModeEnabled,
-                    activeShuffleMode = if (nextEnabled) ShuffleMode.STANDARD else shuffleConfig.mode
-                )
-            }
+        val nextEnabled = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = nextEnabled
+        val applied = controller.shuffleModeEnabled
+        _uiState.update {
+            it.copy(
+                shuffleEnabled = applied,
+                activeShuffleMode = shuffleConfig.mode
+            )
         }
         persistSessionSnapshot()
     }

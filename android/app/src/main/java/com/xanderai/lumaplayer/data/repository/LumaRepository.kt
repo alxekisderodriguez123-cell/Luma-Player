@@ -305,13 +305,15 @@ class LumaRepository(
             val notificationsEnabled = runCatching {
                 preferences.settingsFlow.first().notificationsEnabled
             }.getOrDefault(true)
-            mediaNotifier.processScanAndNotifyIfEnabled(
-                audioGranted = audioGranted,
-                videoGranted = videoGranted,
-                audioTracks = scannedAudio,
-                videos = scannedVideos,
-                notificationsEnabled = notificationsEnabled
-            )
+            bgScope.launch {
+                mediaNotifier.processScanAndNotifyIfEnabled(
+                    audioGranted = audioGranted,
+                    videoGranted = videoGranted,
+                    audioTracks = scannedAudio,
+                    videos = scannedVideos,
+                    notificationsEnabled = notificationsEnabled
+                )
+            }
 
             hydrateEmbeddedArtworkAsync(scannedAudio, overrides)
         } finally {
