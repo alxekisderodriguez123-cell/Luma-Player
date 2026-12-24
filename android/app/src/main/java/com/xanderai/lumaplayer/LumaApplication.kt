@@ -13,7 +13,6 @@ import com.xanderai.lumaplayer.data.preferences.LumaPreferences
 import com.xanderai.lumaplayer.data.repository.ArtworkCacheManager
 import com.xanderai.lumaplayer.data.repository.LumaRepository
 import com.xanderai.lumaplayer.data.repository.MediaStoreScanner
-import com.xanderai.lumaplayer.data.downloader.AureoDownloaderManager
 import com.xanderai.lumaplayer.data.youtube.StandaloneYouTubeAccountManager
 import com.xanderai.lumaplayer.data.youtube.YouTubeAccountPort
 import com.xanderai.lumaplayer.data.youtube.YouTubeApiService
@@ -45,8 +44,6 @@ class LumaApplication : Application(), ImageLoaderFactory {
         private set
     lateinit var youTubeRepository: YouTubeRepository
         private set
-    lateinit var downloaderManager: AureoDownloaderManager
-        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -62,12 +59,6 @@ class LumaApplication : Application(), ImageLoaderFactory {
         youTubeAccountManager = StandaloneYouTubeAccountManager()
         youTubeApiService = YouTubeApiService(this)
         youTubeRepository = YouTubeRepository(youTubeApiService, youTubeAccountManager)
-        downloaderManager = AureoDownloaderManager(
-            context = this,
-            repository = repository,
-            youTubeRepository = youTubeRepository,
-            youTubeApiService = youTubeApiService
-        )
     }
 
     override fun newImageLoader(): ImageLoader {

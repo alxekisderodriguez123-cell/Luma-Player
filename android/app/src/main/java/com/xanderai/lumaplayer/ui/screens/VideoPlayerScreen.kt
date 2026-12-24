@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -144,8 +143,7 @@ fun VideoPlayerScreen(
     isInPipMode: Boolean = false,
     onEnterPip: () -> Unit = {},
     continueAudioInBackground: Boolean = false,
-    onPauseAndBack: () -> Unit = onBack,
-    onOpenDownloader: (sourceUrl: String?, contextTitle: String?) -> Unit = { _, _ -> }
+    onPauseAndBack: () -> Unit = onBack
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -947,23 +945,6 @@ fun VideoPlayerScreen(
                                 latestOnSaveVideoPosition()
                                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                                 onMinimizeToAudio()
-                            }
-                        )
-                        VideoControlChip(
-                            icon = Icons.Rounded.Download,
-                            label = "Downloader",
-                            accentColor = palette.accentSecondary,
-                            onClick = {
-                                haptics.tick()
-                                val uriStr = player?.currentMediaItem?.localConfiguration?.uri?.toString()
-                                val httpSource = uriStr?.takeIf {
-                                    it.startsWith("http://", ignoreCase = true) ||
-                                        it.startsWith("https://", ignoreCase = true)
-                                }
-                                onOpenDownloader(
-                                    httpSource,
-                                    playbackState.currentTitle.takeIf { it.isNotBlank() }
-                                )
                             }
                         )
                     }
