@@ -61,6 +61,7 @@ internal data class SettingsSearchEntry(
     val subtitle: String,
     val keywords: String,
     val targetKey: String,
+    val category: SettingsCategory,
     val directAction: (() -> Unit)? = null
 )
 
@@ -70,33 +71,38 @@ internal fun buildSettingsSearchIndex(
     onOpenDuplicatesDialog: () -> Unit,
     onOpenEqualizer: () -> Unit
 ): List<SettingsSearchEntry> = buildList {
-    add(SettingsSearchEntry("theme", "Apariencia", "Tema", "Claro, oscuro o automático", "tema claro oscuro auto modo", "sec_appearance"))
-    add(SettingsSearchEntry("custom_bg", "Apariencia", "Fondos y galería animada", "Estáticos, animados en bucle o archivo propio", "fondo personalizado predeterminado imagen gif video movimiento dinamico galeria estaticos animados eclipse", "row_custom_bg"))
-    add(SettingsSearchEntry("bg_blur", "Apariencia", "Desenfoque y brillo de fondo", "Desenfoque, oscurecimiento, brillo y opacidad cristal", "blur desenfoque opacidad brillo oscurecimiento liquid glass", "sec_appearance"))
-    add(SettingsSearchEntry("accent", "Apariencia", "Acento de color", "Paleta de colores del reproductor", "color acento rgb tema paleta", "sec_appearance"))
-    add(SettingsSearchEntry("now_playing_style", "Apariencia", "Diseño de reproducción", "6 estilos visuales para la pantalla Now Playing", "now playing reproductor estilos vinilo onda anillo tarjeta cristal inmersivo clasico galeria", "row_now_playing_style"))
-    add(SettingsSearchEntry("restore_appearance", "Apariencia", "Restaurar apariencia", "Volver al aspecto predeterminado", "restaurar reset apariencia", "sec_appearance"))
-    add(SettingsSearchEntry("animations", "Movimiento y 3D", "Animaciones globales", "Transiciones y fluidez de la interfaz", "animaciones transiciones fps fluidez", "sec_motion"))
-    add(SettingsSearchEntry("library_style", "Movimiento y 3D", "Estilo de visualización", "Cover Flow, Rueda 3D o Tradicional", "cover flow rueda 3d tradicional estilo biblioteca", "sec_motion"))
-    add(SettingsSearchEntry("vertical_stack", "Movimiento y 3D", "Carrusel vertical 3D", "Tarjetas apiladas y superpuestas con perspectiva", "pila vertical carrusel 3d superposicion perspectiva", "sec_motion"))
-    add(SettingsSearchEntry("pinch_zoom", "Movimiento y 3D", "Zoom dinámico con dos dedos", "Pellizcar para ajustar columnas", "pellizco zoom columnas densidad", "sec_motion"))
-    add(SettingsSearchEntry("dynamic_colors", "Movimiento y 3D", "Colores dinámicos e iluminación RGB", "Adapta carátulas y reflejos a la paleta del álbum", "colores dinamicos rgb caratula luz bateria", "sec_motion"))
-    add(SettingsSearchEntry("gestures", "Movimiento y 3D", "Gestos y vibración háptica", "Sensibilidad al deslizar y gestos en vídeo", "gestos sensibilidad deslizar haptica vibracion video", "sec_motion"))
-    add(SettingsSearchEntry("lyrics", "Reproducción y Letras", "Letras sincronizadas y karaoke", "Desplazamiento automático, karaoke y tamaño", "letras lrc karaoke fuente auto scroll", "sec_playback"))
-    add(SettingsSearchEntry("crossfade", "Reproducción y Letras", "Crossfade, Gapless y reanudar", "Fundido entre pistas, sin pausas y segundo plano", "crossfade gapless sin pausas reanudar segundo plano audio", "sec_playback"))
-    add(SettingsSearchEntry("continue_video_audio", "Reproducción y Letras", "Seguir solo audio al salir del vídeo", "Continúa reproduciendo audio al volver atrás desde un vídeo", "video audio segundo plano solo audio salir atras", "row_continue_video_audio"))
-    add(SettingsSearchEntry("sleep_timer", "Reproducción y Letras", "Temporizador de apagado", "Detener reproducción automáticamente", "temporizador dormir sleep timer minutos", "sec_playback", onOpenTimerDialog))
-    add(SettingsSearchEntry("queue_behavior", "Reproducción y Letras", "Comportamiento de la cola", "Lista completa o pista individual", "cola lista individual queue", "sec_playback", onOpenQueueBehaviorDialog))
-    add(SettingsSearchEntry("library_scan", "Biblioteca", "Escaneo, permisos y caché", "Escanear biblioteca, carpetas excluidas y caché ID3", "escanear permisos duplicados excluidas cache id3 biblioteca", "sec_library"))
-    add(SettingsSearchEntry("duplicates", "Biblioteca", "Canciones duplicadas", "Inspeccionar grupos y eliminar copias de forma segura", "duplicadas copias repetidas limpiar eliminar espacio", "sec_library", onOpenDuplicatesDialog))
+    add(SettingsSearchEntry("theme", "Personalización", "Tema", "Claro, oscuro o automático", "tema claro oscuro auto modo", "sec_appearance", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("custom_bg", "Fondos", "Fondos y galería animada", "Estáticos, animados en bucle o archivo propio", "fondo personalizado predeterminado imagen gif video movimiento dinamico galeria estaticos animados eclipse", "row_custom_bg", SettingsCategory.BACKGROUNDS))
+    add(SettingsSearchEntry("bg_blur", "Fondos", "Desenfoque y brillo de fondo", "Desenfoque, oscurecimiento y brillo del fondo", "blur desenfoque brillo oscurecimiento fondo", "sec_backgrounds", SettingsCategory.BACKGROUNDS))
+    add(SettingsSearchEntry("dynamic_bg", "Fondos", "Fondo dinámico ambiental", "Adapta la iluminación de fondo según la carátula", "fondo dinamico ambiental caratula", "sec_backgrounds", SettingsCategory.BACKGROUNDS))
+    add(SettingsSearchEntry("glass_quality", "Personalización", "Calidad y opacidad Liquid Glass", "Modo cristal, opacidad y desenfoque de tarjetas", "liquid glass cristal opacidad desenfoque tarjetas", "sec_appearance", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("accent", "Personalización", "Acento de color", "Paleta de colores del reproductor", "color acento rgb tema paleta", "sec_appearance", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("now_playing_style", "Personalización", "Diseño de reproducción", "6 estilos visuales para la pantalla Now Playing", "now playing reproductor estilos vinilo onda anillo tarjeta cristal inmersivo clasico galeria", "row_now_playing_style", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("restore_appearance", "Personalización", "Restaurar apariencia", "Volver al aspecto predeterminado", "restaurar reset apariencia", "sec_appearance", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("animations", "Personalización", "Animaciones globales", "Transiciones y fluidez de la interfaz", "animaciones transiciones fps fluidez", "sec_motion", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("library_style", "Personalización", "Estilo de visualización", "Cover Flow, Rueda 3D o Tradicional", "cover flow rueda 3d tradicional estilo biblioteca", "sec_motion", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("vertical_stack", "Personalización", "Carrusel vertical 3D", "Tarjetas apiladas y superpuestas con perspectiva", "pila vertical carrusel 3d superposicion perspectiva", "sec_motion", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("pinch_zoom", "Personalización", "Zoom dinámico con dos dedos", "Pellizcar para ajustar columnas", "pellizco zoom columnas densidad", "sec_motion", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("dynamic_colors", "Personalización", "Colores dinámicos e iluminación", "Adapta botones y reflejos a la paleta del álbum", "colores dinamicos caratula luz bateria ahorro", "sec_motion", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("gestures", "Personalización", "Gestos y vibración háptica", "Sensibilidad al deslizar y gestos en vídeo", "gestos sensibilidad deslizar haptica vibracion video", "sec_motion", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("home_layout", "Personalización", "Distribución y acciones de Inicio", "Ordenar secciones y accesos rápidos en Inicio", "inicio home distribucion secciones acciones rapidas", "sec_home_layout", SettingsCategory.PERSONALIZATION))
+    add(SettingsSearchEntry("lyrics", "Reproducción", "Letras sincronizadas y karaoke", "Desplazamiento automático, karaoke y tamaño", "letras lrc karaoke fuente auto scroll", "sec_playback", SettingsCategory.PLAYBACK))
+    add(SettingsSearchEntry("crossfade", "Reproducción", "Crossfade, Gapless y reanudar", "Fundido entre pistas, sin pausas y segundo plano", "crossfade gapless sin pausas reanudar segundo plano audio", "sec_playback", SettingsCategory.PLAYBACK))
+    add(SettingsSearchEntry("continue_video_audio", "Reproducción", "Seguir solo audio al salir del vídeo", "Continúa reproduciendo audio al volver atrás desde un vídeo", "video audio segundo plano solo audio salir atras", "row_continue_video_audio", SettingsCategory.PLAYBACK))
+    add(SettingsSearchEntry("sleep_timer", "Reproducción", "Temporizador de apagado", "Detener reproducción automáticamente", "temporizador dormir sleep timer minutos", "sec_playback", SettingsCategory.PLAYBACK, onOpenTimerDialog))
+    add(SettingsSearchEntry("queue_behavior", "Reproducción", "Comportamiento de la cola", "Lista completa o pista individual", "cola lista individual queue", "sec_playback", SettingsCategory.PLAYBACK, onOpenQueueBehaviorDialog))
+    add(SettingsSearchEntry("equalizer", "Reproducción", "Ecualizador y efectos 3D", "Ecualizador de 10 bandas, graves y virtualizador", "ecualizador bandas graves bass boost 3d audio", "sec_audio", SettingsCategory.PLAYBACK, onOpenEqualizer))
+    add(SettingsSearchEntry("replaygain", "Reproducción", "ReplayGain y audiolibro", "Normalización, velocidad y aleatorio inteligente", "replaygain normalizacion audiolibro velocidad aleatorio exclusiones", "sec_audio", SettingsCategory.PLAYBACK))
+    add(SettingsSearchEntry("library_scan", "Biblioteca", "Escaneo, permisos y caché", "Escanear biblioteca, carpetas excluidas y caché ID3", "escanear permisos duplicados excluidas cache id3 biblioteca", "sec_library", SettingsCategory.LIBRARY))
+    add(SettingsSearchEntry("duplicates", "Biblioteca", "Canciones duplicadas", "Inspeccionar grupos y eliminar copias de forma segura", "duplicadas copias repetidas limpiar eliminar espacio", "sec_library", SettingsCategory.LIBRARY, onOpenDuplicatesDialog))
     if (MediaDeleteHelper.canOfferManageMediaSetting()) {
-        add(SettingsSearchEntry("manage_media", "Biblioteca", "Gestión multimedia directa", "Permiso directo para eliminar pistas", "eliminar gestion directa android permiso", "sec_library"))
+        add(SettingsSearchEntry("manage_media", "Biblioteca", "Gestión multimedia directa", "Permiso directo para eliminar pistas", "eliminar gestion directa android permiso", "sec_library", SettingsCategory.LIBRARY))
     }
-    add(SettingsSearchEntry("config_profiles", "Perfiles", "Perfiles de configuración", "Guardar, cambiar, renombrar o eliminar perfiles personalizados", "perfiles ajustes configuracion guardar cambiar presets tema", "sec_profiles"))
-    add(SettingsSearchEntry("backup_drive", "Copia de seguridad", "Google Drive y cuenta", "Vincular Google, copia automática y restaurar", "google drive copia backup restaurar wifi frecuencia cuenta", "sec_backup"))
-    add(SettingsSearchEntry("youtube_fallback", "YouTube", "Búsqueda alternativa en YouTube", "Confirmar o buscar automáticamente cuando no hay resultados locales", "youtube online busqueda alternativa", "sec_youtube"))
-    add(SettingsSearchEntry("equalizer", "Audio", "Ecualizador y efectos 3D", "Ecualizador de 10 bandas, graves y virtualizador", "ecualizador bandas graves bass boost 3d audio", "sec_audio", onOpenEqualizer))
-    add(SettingsSearchEntry("general", "General y Acerca de", "Notificaciones, idioma y versión", "Avisos de nuevas canciones o vídeos y acerca de Aureo Player", "notificaciones nuevas canciones videos permisos idioma español acerca de version", "sec_general"))
+    add(SettingsSearchEntry("library_tools", "Biblioteca", "Etiquetas, listas inteligentes y estadísticas", "Organización avanzada de la colección", "etiquetas listas inteligentes estadisticas tags", "sec_library_tools", SettingsCategory.LIBRARY))
+    add(SettingsSearchEntry("config_profiles", "Perfiles", "Perfiles de configuración", "Guardar, cambiar, renombrar o eliminar perfiles personalizados", "perfiles ajustes configuracion guardar cambiar presets tema", "sec_profiles", SettingsCategory.PROFILES))
+    add(SettingsSearchEntry("backup_drive", "Cuenta y copias", "Google Drive y cuenta", "Vincular Google, copia automática y restaurar", "google drive copia backup restaurar wifi frecuencia cuenta", "sec_backup", SettingsCategory.ACCOUNT_BACKUP))
+    add(SettingsSearchEntry("youtube_fallback", "General", "Búsqueda alternativa en YouTube", "Confirmar o buscar automáticamente cuando no hay resultados locales", "youtube online busqueda alternativa", "sec_youtube", SettingsCategory.GENERAL))
+    add(SettingsSearchEntry("general", "General", "Notificaciones, idioma y versión", "Avisos de nuevas canciones o vídeos y acerca de Aureo Player", "notificaciones nuevas canciones videos permisos idioma español acerca de version", "sec_general", SettingsCategory.GENERAL))
 }
 
 internal fun filterSettingsSearchEntries(

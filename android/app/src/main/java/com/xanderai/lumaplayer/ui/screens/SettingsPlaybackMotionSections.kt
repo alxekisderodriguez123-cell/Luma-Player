@@ -107,7 +107,8 @@ internal fun SettingsMotionSection(
     onSetDynamicBackgroundEnabled: (Boolean) -> Unit,
     onSetLightingEffectsEnabled: (Boolean) -> Unit,
     onSetReducedMotion: (Boolean) -> Unit,
-    onSetBatterySaverMode: (Boolean) -> Unit
+    onSetBatterySaverMode: (Boolean) -> Unit,
+    includeDynamicBackgroundToggle: Boolean = true
 ) {
     val highlightMotion = highlightedTargetKey == "sec_motion"
 
@@ -189,7 +190,8 @@ internal fun SettingsMotionSection(
             onSetDynamicBackgroundEnabled = onSetDynamicBackgroundEnabled,
             onSetLightingEffectsEnabled = onSetLightingEffectsEnabled,
             onSetReducedMotion = onSetReducedMotion,
-            onSetBatterySaverMode = onSetBatterySaverMode
+            onSetBatterySaverMode = onSetBatterySaverMode,
+            includeDynamicBackgroundToggle = includeDynamicBackgroundToggle
         )
     }
 }
@@ -443,7 +445,8 @@ private fun SettingsMotionTogglesBlock(
     onSetDynamicBackgroundEnabled: (Boolean) -> Unit,
     onSetLightingEffectsEnabled: (Boolean) -> Unit,
     onSetReducedMotion: (Boolean) -> Unit,
-    onSetBatterySaverMode: (Boolean) -> Unit
+    onSetBatterySaverMode: (Boolean) -> Unit,
+    includeDynamicBackgroundToggle: Boolean = true
 ) {
     SettingsToggleRow(
         icon = Icons.Rounded.Vibration,
@@ -485,16 +488,18 @@ private fun SettingsMotionTogglesBlock(
             onSetArtworkAnimationEnabled(it)
         }
     )
-    SettingsToggleRow(
-        icon = Icons.Rounded.Wallpaper,
-        title = "Fondo dinámico ambiental",
-        subtitle = "Adapta la iluminación de fondo según la carátula",
-        checked = settings.dynamicBackgroundEnabled,
-        onCheckedChange = {
-            haptics.tick()
-            onSetDynamicBackgroundEnabled(it)
-        }
-    )
+    if (includeDynamicBackgroundToggle) {
+        SettingsToggleRow(
+            icon = Icons.Rounded.Wallpaper,
+            title = "Fondo dinámico ambiental",
+            subtitle = "Adapta la iluminación de fondo según la carátula",
+            checked = settings.dynamicBackgroundEnabled,
+            onCheckedChange = {
+                haptics.tick()
+                onSetDynamicBackgroundEnabled(it)
+            }
+        )
+    }
     SettingsToggleRow(
         icon = Icons.Rounded.LightMode,
         title = "Reflejos e iluminación cristal",
@@ -518,7 +523,7 @@ private fun SettingsMotionTogglesBlock(
     SettingsToggleRow(
         icon = Icons.Rounded.BatterySaver,
         title = "Modo ahorro de batería",
-        subtitle = "Reduce el desenfoque en vivo, 3D, orbes y visualizador continuo",
+        subtitle = "Reduce el desenfoque en vivo, animaciones 3D y efectos ambientales",
         checked = settings.batterySaverMode,
         onCheckedChange = {
             haptics.tick()
@@ -819,18 +824,57 @@ internal fun SettingsAudioSection(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SettingsOrganizationSection(
+internal fun SettingsHomeLayoutSection(
     enabledQuickActionsCount: Int,
-    onOpenTags: () -> Unit,
-    onOpenSmartPlaylists: () -> Unit,
-    onOpenStats: () -> Unit,
+    highlightedTargetKey: String?,
+    requesterFor: (String) -> BringIntoViewRequester,
+    sectionAccent: Color,
     onOpenHomeLayoutCustomizer: () -> Unit,
     onOpenQuickActionsCustomizer: () -> Unit
 ) {
-    SectionLabel("Organización y pantalla de inicio")
+    val highlight = highlightedTargetKey == "sec_home_layout"
+    SectionLabel("Pantalla de inicio")
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requesterFor("sec_home_layout"))
+            .settingsSectionHighlight(highlight, sectionAccent, 18.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        SettingsNavRow(
+            icon = Icons.Rounded.Tune,
+            title = "Distribución de Inicio",
+            valueText = "Ordenar",
+            onClick = onOpenHomeLayoutCustomizer
+        )
+        SettingsNavRow(
+            icon = Icons.Rounded.Tune,
+            title = "Acciones rápidas de Inicio",
+            valueText = "$enabledQuickActionsCount activas",
+            onClick = onOpenQuickActionsCustomizer
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SettingsLibraryToolsSection(
+    highlightedTargetKey: String?,
+    requesterFor: (String) -> BringIntoViewRequester,
+    sectionAccent: Color,
+    onOpenTags: () -> Unit,
+    onOpenSmartPlaylists: () -> Unit,
+    onOpenStats: () -> Unit
+) {
+    val highlight = highlightedTargetKey == "sec_library_tools"
+    SectionLabel("Organización y estadísticas")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requesterFor("sec_library_tools"))
+            .settingsSectionHighlight(highlight, sectionAccent, 18.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         SettingsNavRow(
@@ -850,18 +894,6 @@ internal fun SettingsOrganizationSection(
             title = "Estadísticas personales",
             valueText = "Ver",
             onClick = onOpenStats
-        )
-        SettingsNavRow(
-            icon = Icons.Rounded.Tune,
-            title = "Distribución de Inicio",
-            valueText = "Ordenar",
-            onClick = onOpenHomeLayoutCustomizer
-        )
-        SettingsNavRow(
-            icon = Icons.Rounded.Tune,
-            title = "Acciones rápidas de Inicio",
-            valueText = "$enabledQuickActionsCount activas",
-            onClick = onOpenQuickActionsCustomizer
         )
     }
 }

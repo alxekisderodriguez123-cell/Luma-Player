@@ -63,7 +63,7 @@ import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SettingsAppearanceSection(
+internal fun SettingsThemeAndGlassSection(
     settings: AppSettings,
     highlightedTargetKey: String?,
     requesterFor: (String) -> BringIntoViewRequester,
@@ -73,13 +73,6 @@ internal fun SettingsAppearanceSection(
     settingsAccent: Color,
     haptics: LumaHapticsController,
     onSetThemeMode: (ThemeMode) -> Unit,
-    onOpenBackgroundGallery: (String?) -> Unit,
-    onResetDefaultBackground: () -> Unit,
-    onPickCustomBackgroundClick: () -> Unit,
-    onRemoveCustomBackground: () -> Unit,
-    onSetBackgroundBlur: (Float) -> Unit,
-    onSetBackgroundDim: (Float) -> Unit,
-    onSetBackgroundBrightness: (Float) -> Unit,
     onSetLiquidGlassMode: (LiquidGlassMode) -> Unit,
     onSetCardTransparency: (Float) -> Unit,
     onSetGlassBlurLevel: (Float) -> Unit,
@@ -90,10 +83,9 @@ internal fun SettingsAppearanceSection(
 ) {
     val palette = LocalLumaPalette.current
     val highlightAppearance = highlightedTargetKey == "sec_appearance"
-    val highlightBg = highlightedTargetKey == "row_custom_bg"
     val highlightNowPlaying = highlightedTargetKey == "row_now_playing_style"
 
-    SectionLabel("Apariencia")
+    SectionLabel("Apariencia y cristal")
 
     Column(
         modifier = Modifier
@@ -109,44 +101,6 @@ internal fun SettingsAppearanceSection(
             haptics = haptics,
             onSetThemeMode = onSetThemeMode
         )
-
-        SettingsPresetBackgroundStrip(
-            presetBackgroundId = settings.presetBackgroundId,
-            hasCustomFile = settings.customBackgroundPath?.let { File(it).exists() } == true,
-            pillContainerBg = pillContainerBg,
-            pillContainerBorder = pillContainerBorder,
-            settingsAccent = settingsAccent,
-            haptics = haptics,
-            onOpenGallery = onOpenBackgroundGallery,
-            onResetDefault = onResetDefaultBackground
-        )
-
-        SettingsCustomBackgroundBlock(
-            customBackgroundPath = settings.customBackgroundPath,
-            customBackgroundType = settings.customBackgroundType,
-            presetBackgroundId = settings.presetBackgroundId,
-            highlightBg = highlightBg,
-            bringIntoViewRequester = requesterFor("row_custom_bg"),
-            pillContainerBg = pillContainerBg,
-            pillContainerBorder = pillContainerBorder,
-            settingsAccent = settingsAccent,
-            haptics = haptics,
-            onPickClick = onPickCustomBackgroundClick,
-            onRemoveClick = onRemoveCustomBackground
-        )
-
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
-
-        SettingsBackgroundSlidersBlock(
-            backgroundBlur = settings.backgroundBlur,
-            backgroundDim = settings.backgroundDim,
-            backgroundBrightness = settings.backgroundBrightness,
-            onSetBackgroundBlur = onSetBackgroundBlur,
-            onSetBackgroundDim = onSetBackgroundDim,
-            onSetBackgroundBrightness = onSetBackgroundBrightness
-        )
-
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
 
         SettingsLiquidGlassQualityBlock(
             liquidGlassMode = settings.liquidGlassMode,
@@ -221,6 +175,89 @@ internal fun SettingsAppearanceSection(
                 fontWeight = FontWeight.SemiBold
             )
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SettingsBackgroundsSection(
+    settings: AppSettings,
+    highlightedTargetKey: String?,
+    requesterFor: (String) -> BringIntoViewRequester,
+    subtleDividerColor: Color,
+    pillContainerBg: Color,
+    pillContainerBorder: Color,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onOpenBackgroundGallery: (String?) -> Unit,
+    onResetDefaultBackground: () -> Unit,
+    onPickCustomBackgroundClick: () -> Unit,
+    onRemoveCustomBackground: () -> Unit,
+    onSetBackgroundBlur: (Float) -> Unit,
+    onSetBackgroundDim: (Float) -> Unit,
+    onSetBackgroundBrightness: (Float) -> Unit,
+    onSetDynamicBackgroundEnabled: (Boolean) -> Unit
+) {
+    val highlightBackgrounds = highlightedTargetKey == "sec_backgrounds"
+    val highlightBg = highlightedTargetKey == "row_custom_bg"
+
+    SectionLabel("Fondos de pantalla")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requesterFor("sec_backgrounds"))
+            .settingsSectionHighlight(highlightBackgrounds, settingsAccent, 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SettingsPresetBackgroundStrip(
+            presetBackgroundId = settings.presetBackgroundId,
+            hasCustomFile = settings.customBackgroundPath?.let { File(it).exists() } == true,
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            settingsAccent = settingsAccent,
+            haptics = haptics,
+            onOpenGallery = onOpenBackgroundGallery,
+            onResetDefault = onResetDefaultBackground
+        )
+
+        SettingsCustomBackgroundBlock(
+            customBackgroundPath = settings.customBackgroundPath,
+            customBackgroundType = settings.customBackgroundType,
+            presetBackgroundId = settings.presetBackgroundId,
+            highlightBg = highlightBg,
+            bringIntoViewRequester = requesterFor("row_custom_bg"),
+            pillContainerBg = pillContainerBg,
+            pillContainerBorder = pillContainerBorder,
+            settingsAccent = settingsAccent,
+            haptics = haptics,
+            onPickClick = onPickCustomBackgroundClick,
+            onRemoveClick = onRemoveCustomBackground
+        )
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+        SettingsBackgroundSlidersBlock(
+            backgroundBlur = settings.backgroundBlur,
+            backgroundDim = settings.backgroundDim,
+            backgroundBrightness = settings.backgroundBrightness,
+            onSetBackgroundBlur = onSetBackgroundBlur,
+            onSetBackgroundDim = onSetBackgroundDim,
+            onSetBackgroundBrightness = onSetBackgroundBrightness
+        )
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(subtleDividerColor))
+
+        SettingsToggleRow(
+            icon = Icons.Rounded.Wallpaper,
+            title = "Fondo dinámico ambiental",
+            subtitle = "Adapta la iluminación de fondo según la carátula",
+            checked = settings.dynamicBackgroundEnabled,
+            onCheckedChange = {
+                haptics.tick()
+                onSetDynamicBackgroundEnabled(it)
+            }
+        )
     }
 }
 

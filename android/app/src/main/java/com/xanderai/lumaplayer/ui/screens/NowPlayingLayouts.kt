@@ -179,7 +179,8 @@ internal fun NowPlayingStyleStage(
     replayGainEnabled: Boolean,
     swipeDirection: Int,
     callbacks: NowPlayingRenderCallbacks,
-    topBarContent: @Composable (immersiveOverlay: Boolean) -> Unit
+    topBarContent: @Composable (immersiveOverlay: Boolean) -> Unit,
+    foregroundModifier: Modifier = Modifier
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -302,6 +303,7 @@ internal fun NowPlayingStyleStage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(foregroundModifier)
                 .graphicsLayer {
                     if (abs(animatedSwipeY) > 1f) {
                         translationY = animatedSwipeY * 0.24f
@@ -659,7 +661,7 @@ private fun ClassicAureoLayout(
             ) { (_, artUri, title) ->
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.84f)
+                        .fillMaxWidth(0.92f)
                         .aspectRatio(1f)
                         .graphicsLayer {
                             translationX = animatedSwipeX
@@ -669,21 +671,17 @@ private fun ClassicAureoLayout(
                             alpha = (1f - abs(animatedSwipeX) / 680f).coerceIn(0.65f, 1f)
                         }
                         .shadow(
-                            elevation = if (effects.effectiveLighting) 28.dp else 10.dp,
-                            shape = RoundedCornerShape(30.dp),
-                            ambientColor = dynPrimary,
-                            spotColor = dynSecondary
+                            elevation = if (effects.effectiveLighting) 24.dp else 10.dp,
+                            shape = RoundedCornerShape(24.dp),
+                            ambientColor = Color.Black,
+                            spotColor = dynPrimary.copy(alpha = 0.45f)
                         )
-                        .lumaRgbGlowBorder(
-                            enabled = effects.effectiveLighting,
-                            cornerRadius = 30.dp,
-                            borderWidth = 2.dp,
-                            glowSpread = 6.dp,
-                            dynamicPalette = activeDynamic,
-                            animate = playbackState.isPlaying,
-                            alphaMultiplier = if (playbackState.isPlaying) 0.94f else 0.45f
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(
+                            width = 0.8.dp,
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(24.dp)
                         )
-                        .clip(RoundedCornerShape(30.dp))
                         .clickable {
                             haptics.tick()
                             callbacks.onExpandArtwork()
@@ -693,8 +691,8 @@ private fun ClassicAureoLayout(
                         artUri = artUri,
                         title = title,
                         modifier = Modifier.fillMaxSize(),
-                        cornerRadius = 30.dp,
-                        targetSizeDp = 320.dp,
+                        cornerRadius = 24.dp,
+                        targetSizeDp = 340.dp,
                         enableCrossfade = true
                     )
                     ExpandCoverCornerButton(modifier = Modifier.align(Alignment.BottomEnd))
@@ -1320,7 +1318,7 @@ private fun VinylNeedleLayout(
             playbackState = playbackState,
             isFavorite = isFavorite,
             activeAccent = AureoMint,
-            circleContainer = true,
+            circleContainer = false,
             callbacks = callbacks,
             haptics = haptics
         )
@@ -1658,7 +1656,7 @@ private fun WaveSpectrumAureoLayout(
             playbackState = playbackState,
             isFavorite = isFavorite,
             activeAccent = AureoMint,
-            circleContainer = true,
+            circleContainer = false,
             callbacks = callbacks,
             haptics = haptics
         )
@@ -2679,18 +2677,25 @@ internal fun NowPlayingTransportRow(
             )
         }
 
-        // Signature Aureo Golden Play/Pause Button with outer frosted ring
+        // Signature Aureo Golden Play/Pause Button with concentric soft translucent halo
         Box(contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
-                    .size(playSize + 14.dp)
+                    .size(playSize + 24.dp)
                     .graphicsLayer {
                         scaleX = playPulse
                         scaleY = playPulse
                     }
                     .clip(CircleShape)
-                    .background(goldStart.copy(alpha = if (playbackState.isPlaying) 0.24f else 0.12f))
-                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                    .background(goldStart.copy(alpha = if (playbackState.isPlaying) 0.14f else 0.08f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(playSize + 12.dp)
+                    .clip(CircleShape)
+                    .background(goldStart.copy(alpha = if (playbackState.isPlaying) 0.22f else 0.12f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             )
             Box(
                 modifier = Modifier
@@ -2788,7 +2793,11 @@ internal fun NowPlayingQuickJumpSpeedRow(
     val pillBg = Color.White.copy(alpha = if (useDarkTint) 0.06f else 0.48f)
     val pillBorder = Color.White.copy(alpha = if (useDarkTint) 0.16f else 0.40f)
     val pillTextColor = if (forceDarkSurface) Color.White else palette.textPrimary
-    val speedLabel = String.format(Locale.US, "%.1fx", audiobookSpeed)
+    val speedLabel = if (abs(audiobookSpeed * 10f - (audiobookSpeed * 10f).toInt().toFloat()) < 0.05f) {
+        String.format(Locale.US, "%.1fx", audiobookSpeed)
+    } else {
+        String.format(Locale.US, "%.2fx", audiobookSpeed)
+    }
 
     Row(
         modifier = Modifier

@@ -7,9 +7,11 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -22,6 +24,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -46,8 +49,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -107,6 +112,7 @@ import com.xanderai.lumaplayer.ui.screens.NowPlayingGalleryDialog
 import com.xanderai.lumaplayer.ui.screens.PlaylistsScreen
 import com.xanderai.lumaplayer.ui.screens.QueueScreen
 import com.xanderai.lumaplayer.ui.screens.QuickActionsCustomizerDialog
+import com.xanderai.lumaplayer.ui.screens.SettingsCategory
 import com.xanderai.lumaplayer.ui.screens.SettingsScreen
 import com.xanderai.lumaplayer.ui.screens.ShuffleAndBlacklistDialog
 import com.xanderai.lumaplayer.ui.screens.SmartPlaylistsScreen
@@ -169,6 +175,16 @@ private val EDGE_SWIPE_BACK_ROUTES = setOf(
     "queue",
     "equalizer",
     "studio_hub"
+)
+
+private val PLAYER_OVERLAY_HIDDEN_ROUTES = setOf(
+    "splash",
+    "queue",
+    "equalizer",
+    "video_player",
+    "youtube_player/{videoId}",
+    "studio_hub",
+    "studio_editor?projectId={projectId}&videoId={videoId}"
 )
 
 @Composable
@@ -240,6 +256,8 @@ fun LumaNavHost(
     var showQuickActionsDialog by remember { mutableStateOf(false) }
     var isBackgroundGalleryOpen by remember { mutableStateOf(false) }
     var showNowPlayingGalleryFromPlayer by remember { mutableStateOf(false) }
+    var isPlayerOverlayOpen by remember { mutableStateOf(false) }
+    var pendingSettingsHighlightKey by remember { mutableStateOf<String?>(null) }
 
     // Permanent deletion states & launchers
     var pendingDeleteTrack by remember { mutableStateOf<AudioTrack?>(null) }
@@ -624,12 +642,15 @@ fun LumaNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: "splash"
 
-    val showChrome = currentRoute in MAIN_TAB_ROUTES
-    val canSwipeTabs = showChrome && selectedPlaylistId == null
+    val isSettingsCategoryRoute = currentRoute.startsWith("settings/")
+    val showChrome = currentRoute in MAIN_TAB_ROUTES || isSettingsCategoryRoute
+    val canSwipeTabs = currentRoute in MAIN_TAB_ROUTES && selectedPlaylistId == null
+    val isPlayerOverlayVisible = isPlayerOverlayOpen && currentRoute !in PLAYER_OVERLAY_HIDDEN_ROUTES
     val contentLayer = rememberGraphicsLayer()
     val isFullscreenVideoRoute = currentRoute == "video_player" || currentRoute?.startsWith("youtube_player") == true
     val recordChromeLayer = showChrome &&
         !isFullscreenVideoRoute &&
+        !isPlayerOverlayVisible &&
         effects.effectiveBlurLevel > 0f &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -637,10 +658,15 @@ fun LumaNavHost(
         { tab ->
             pendingAlbumKey = null
             if (tab == BottomNavTab.PLAYLISTS) selectedPlaylistId = null
-            navController.navigate(tab.route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+            val currentDestinationRoute = navController.currentDestination?.route
+            if (tab == BottomNavTab.SETTINGS && currentDestinationRoute?.startsWith("settings/") == true) {
+                navController.popBackStack(BottomNavTab.SETTINGS.route, inclusive = false)
+            } else {
+                navController.navigate(tab.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
         }
     }
@@ -649,6 +675,12 @@ fun LumaNavHost(
     val latestSelectedPlaylistId by rememberUpdatedState(selectedPlaylistId)
     val latestSensitivity by rememberUpdatedState(effects.gestureSensitivity)
     val latestGestureHaptics by rememberUpdatedState(effects.effectiveGestureHaptics)
+
+    LaunchedEffect(isPlayerOverlayOpen, playbackState.currentMediaId, playbackState.queue.size) {
+        if (isPlayerOverlayOpen && playbackState.currentMediaId == null && playbackState.queue.isEmpty()) {
+            isPlayerOverlayOpen = false
+        }
+    }
 
     LaunchedEffect(currentRoute, playbackState.isPlaying, playbackState.currentMediaId, videos) {
         if (currentRoute != BottomNavTab.MUSIC.route) {
@@ -665,6 +697,7 @@ fun LumaNavHost(
     LaunchedEffect(currentRoute, pendingNotificationTab) {
         val target = pendingNotificationTab ?: return@LaunchedEffect
         if (currentRoute == "splash") return@LaunchedEffect
+        isPlayerOverlayOpen = false
         when (target) {
             MediaLibraryNotifier.TAB_MUSIC -> selectMainTab(BottomNavTab.MUSIC)
             MediaLibraryNotifier.TAB_VIDEOS -> selectMainTab(BottomNavTab.VIDEOS)
@@ -683,6 +716,7 @@ fun LumaNavHost(
     val shouldPauseBackdrop =
         isBackgroundGalleryOpen ||
             showNowPlayingGalleryFromPlayer ||
+            isPlayerOverlayVisible ||
             isFullscreenVideoRoute ||
             currentRoute == "splash" ||
             currentRoute == "player" ||
@@ -739,6 +773,7 @@ fun LumaNavHost(
                                 val canEdgeBack = isLeftEdge && (
                                     (latestRoute == BottomNavTab.PLAYLISTS.route && latestSelectedPlaylistId != null) ||
                                         latestRoute in EDGE_SWIPE_BACK_ROUTES ||
+                                        latestRoute.startsWith("settings/") ||
                                         latestRoute.startsWith("youtube?query=") ||
                                         latestRoute == "youtube"
                                     )
@@ -802,6 +837,281 @@ fun LumaNavHost(
                             }
                         }
                 ) {
+                    val renderSettings: @Composable (SettingsCategory?) -> Unit = { selectedCategory ->
+                        SettingsScreen(
+                            settings = settings,
+                            sleepTimer = playbackState.sleepTimer,
+                            scanSummary = scanSummary,
+                            permissionState = permissionState,
+                            duplicates = duplicates,
+                            allTracks = tracks,
+                            excludedPaths = excludedPaths,
+                            category = selectedCategory,
+                            onSelectCategory = { cat ->
+                                navController.navigate("settings/${cat.routeKey}") {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenSearchTarget = { cat, targetKey ->
+                                pendingSettingsHighlightKey = targetKey
+                                navController.navigate("settings/${cat.routeKey}") {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onBack = { navController.popBackStack() },
+                            initialHighlightKey = if (selectedCategory != null) pendingSettingsHighlightKey else null,
+                            onClearInitialHighlight = { pendingSettingsHighlightKey = null },
+                            onRequestPermission = onRequestPermission,
+                            onOpenAppSettings = onOpenAppSettings,
+                            onSetThemeMode = { mode -> scope.launch { app.preferences.setThemeMode(mode) } },
+                            onSetAccentPreset = { preset -> scope.launch { app.preferences.setAccentPreset(preset) } },
+                            onPickCustomBackground = { uri ->
+                                scope.launch {
+                                    when (val res = app.artworkCacheManager.savePersistentBackgroundMedia(uri)) {
+                                        is BackgroundMediaSaveResult.Success -> {
+                                            app.preferences.setCustomBackground(res.filePath, res.type)
+                                        }
+                                        is BackgroundMediaSaveResult.Error -> {
+                                            noticeDialogTitle = "Fondo no compatible"
+                                            noticeDialogMessage = res.reason
+                                        }
+                                    }
+                                }
+                            },
+                            onRemoveCustomBackground = {
+                                scope.launch {
+                                    app.artworkCacheManager.clearCustomBackgrounds()
+                                    app.preferences.setCustomBackground(null, CustomBackgroundType.NONE)
+                                }
+                            },
+                            onSetPresetBackground = { presetId ->
+                                scope.launch {
+                                    app.preferences.setPresetBackground(presetId)
+                                }
+                            },
+                            onResetDefaultBackground = {
+                                scope.launch {
+                                    app.artworkCacheManager.clearCustomBackgrounds()
+                                    app.preferences.resetToDefaultBackground()
+                                }
+                            },
+                            onSetNowPlayingStyle = { style ->
+                                scope.launch { app.preferences.setNowPlayingStyle(style) }
+                            },
+                            onResetDefaultNowPlayingStyle = {
+                                scope.launch { app.preferences.setNowPlayingStyle(NowPlayingStyle.DEFAULT) }
+                            },
+                            currentPlaybackState = playbackState,
+                            currentProgressFlow = app.playbackController.progressState,
+                            currentTrackIsFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
+                            currentDynamicPalette = dynamicPalette,
+                            onGalleryVisibilityChanged = { visible ->
+                                isBackgroundGalleryOpen = visible
+                            },
+                            onSetBackgroundBlur = { v -> scope.launch { app.preferences.setBackgroundBlur(v) } },
+                            onSetBackgroundDim = { v -> scope.launch { app.preferences.setBackgroundDim(v) } },
+                            onSetBackgroundBrightness = { v -> scope.launch { app.preferences.setBackgroundBrightness(v) } },
+                            onSetCardTransparency = { v -> scope.launch { app.preferences.setCardTransparency(v) } },
+                            onSetGlassBlurLevel = { v -> scope.launch { app.preferences.setGlassBlurLevel(v) } },
+                            onSetLiquidGlassMode = { mode -> scope.launch { app.preferences.setLiquidGlassMode(mode) } },
+                            onSetAnimationsEnabled = { v -> scope.launch { app.preferences.setAnimationsEnabled(v) } },
+                            onSetMotionIntensity = { i -> scope.launch { app.preferences.setMotionIntensity(i) } },
+                            onSetReducedMotion = { v -> scope.launch { app.preferences.setReducedMotion(v) } },
+                            onSetBatterySaverMode = { v -> scope.launch { app.preferences.setBatterySaverMode(v) } },
+                            onSetHapticsEnabled = { v -> scope.launch { app.preferences.setHapticsEnabled(v) } },
+                            onSetArtworkAnimationEnabled = { v -> scope.launch { app.preferences.setArtworkAnimationEnabled(v) } },
+                            onSetDynamicBackgroundEnabled = { v -> scope.launch { app.preferences.setDynamicBackgroundEnabled(v) } },
+                            onSetLightingEffectsEnabled = { v -> scope.launch { app.preferences.setLightingEffectsEnabled(v) } },
+                            onSetGestureSensitivity = { s -> scope.launch { app.preferences.setGestureSensitivity(s) } },
+                            onSetCoverFlowEnabled = { v -> scope.launch { app.preferences.setCoverFlowEnabled(v) } },
+                            onSetLibraryViewStyle = { style -> scope.launch { app.preferences.setLibraryViewStyle(style) } },
+                            onSetTransitionSpeed = { speed -> scope.launch { app.preferences.setTransitionSpeed(speed) } },
+                            onSetCoverFlowPerspective = { v -> scope.launch { app.preferences.setCoverFlowPerspective(v) } },
+                            onSetCardScale = { v -> scope.launch { app.preferences.setCardScale(v) } },
+                            onSetVerticalStackEnabled = { v -> scope.launch { app.preferences.setVerticalStackEnabled(v) } },
+                            onSetVerticalStackPerspective = { v -> scope.launch { app.preferences.setVerticalStackPerspective(v) } },
+                            onSetVerticalStackCardScale = { v -> scope.launch { app.preferences.setVerticalStackCardScale(v) } },
+                            onSetVerticalStackOverlap = { v -> scope.launch { app.preferences.setVerticalStackOverlap(v) } },
+                            onSetVerticalStackSpeed = { v -> scope.launch { app.preferences.setVerticalStackSpeed(v) } },
+                            onSetVerticalStackMotionIntensity = { i -> scope.launch { app.preferences.setVerticalStackMotionIntensity(i) } },
+                            onSetPinchZoomEnabled = { v -> scope.launch { app.preferences.setPinchZoomEnabled(v) } },
+                            onSetDynamicColorsEnabled = { v -> scope.launch { app.preferences.setDynamicColorsEnabled(v) } },
+                            onSetLyricsAutoScrollEnabled = { v -> scope.launch { app.preferences.setLyricsAutoScrollEnabled(v) } },
+                            onSetLyricsKaraokeEnabled = { v -> scope.launch { app.preferences.setLyricsKaraokeEnabled(v) } },
+                            onSetLyricsFontScale = { v -> scope.launch { app.preferences.setLyricsFontScale(v) } },
+                            onSetVideoEffectsEnabled = { v -> scope.launch { app.preferences.setVideoEffectsEnabled(v) } },
+                            onSetGestureHapticsEnabled = { v -> scope.launch { app.preferences.setGestureHapticsEnabled(v) } },
+                            onRestoreDefaultAppearance = {
+                                scope.launch { app.preferences.restoreDefaultAppearance() }
+                            },
+                            onSetBackgroundPlayback = { v -> scope.launch { app.preferences.setBackgroundPlayback(v) } },
+                            onSetGaplessPlayback = { v -> scope.launch { app.preferences.setGaplessPlayback(v) } },
+                            onSetCrossfadeSeconds = { s -> scope.launch { app.preferences.setCrossfadeSeconds(s) } },
+                            onSetResumePlayback = { v -> scope.launch { app.preferences.setResumePlaybackOnStart(v) } },
+                            onSetQueueBehavior = { b -> scope.launch { app.preferences.setQueueBehavior(b) } },
+                            onSetAutoScan = { v -> scope.launch { app.preferences.setAutoScanOnStart(v) } },
+                            onScanNow = { scope.launch { app.repository.refreshLibrary() } },
+                            onClearArtworkCache = { scope.launch { app.repository.clearArtworkCache() } },
+                            onRemoveExcludedPath = { path -> scope.launch { app.repository.removeExcludedPath(path) } },
+                            notificationsPermissionGranted = notificationsPermissionGranted,
+                            onRequestNotificationPermission = onRequestNotificationPermission,
+                            onSetNotifications = { v ->
+                                scope.launch { app.preferences.setNotificationsEnabled(v) }
+                                if (v && !notificationsPermissionGranted) {
+                                    onRequestNotificationPermission()
+                                }
+                            },
+                            onSetSleepTimer = { mins -> app.playbackController.startSleepTimer(mins) },
+                            onOpenEqualizer = { navController.navigate("equalizer") },
+                            backupState = backupState,
+                            canManageMediaDirectly = MediaDeleteHelper.canManageMediaSilently(context),
+                            onOpenManageMediaSettings = {
+                                MediaDeleteHelper.createManageMediaSettingsIntent(context)?.let { intent ->
+                                    manageMediaSettingsLauncher.launch(intent)
+                                }
+                            },
+                            onGoogleSignIn = {
+                                val activity = context.findActivity()
+                                if (activity == null) {
+                                    noticeDialogTitle = "No disponible"
+                                    noticeDialogMessage = "No se encontró una actividad válida para abrir el selector de Google."
+                                } else {
+                                    scope.launch {
+                                        when (val signIn = app.backupManager.authManager.signInWithGoogle(activity)) {
+                                            is GoogleSignInOutcome.Success -> {
+                                                app.backupManager.onGoogleAccountSignedIn(signIn.profile)
+                                            }
+                                            is GoogleSignInOutcome.ConfigurationMissing -> {
+                                                noticeDialogTitle = "Configuración OAuth pendiente"
+                                                noticeDialogMessage = signIn.message
+                                            }
+                                            is GoogleSignInOutcome.Error -> {
+                                                noticeDialogTitle = "Inicio de sesión"
+                                                noticeDialogMessage = signIn.message
+                                            }
+                                            is GoogleSignInOutcome.Cancelled -> Unit
+                                        }
+                                    }
+                                }
+                            },
+                            onAuthorizeDrive = {
+                                triggerDriveAction(PendingDriveAction.AUTHORIZE_ONLY, null)
+                            },
+                            onUnlinkGoogleAccount = {
+                                scope.launch { app.backupManager.unlinkGoogleAccount() }
+                            },
+                            onStartBackupNow = {
+                                triggerDriveAction(PendingDriveAction.BACKUP, null)
+                            },
+                            onPauseBackup = {
+                                app.backupManager.pauseBackup()
+                            },
+                            onCancelBackupOrRestore = {
+                                app.backupManager.cancelActiveOperation()
+                            },
+                            onLoadBackupsList = {
+                                triggerDriveAction(PendingDriveAction.LOAD_LIST, null)
+                            },
+                            onRestoreBackup = { summary ->
+                                startRestoreFlow(summary)
+                            },
+                            onSetAutoBackupEnabled = { enabled ->
+                                scope.launch {
+                                    app.backupManager.updateAutoBackupConfig(
+                                        enabled = enabled,
+                                        wifiOnly = backupState.autoBackupWifiOnly,
+                                        frequency = backupState.autoBackupFrequency
+                                    )
+                                    if (enabled && !backupState.driveAuthorized) {
+                                        triggerDriveAction(PendingDriveAction.AUTHORIZE_ONLY, null)
+                                    }
+                                }
+                            },
+                            onSetAutoBackupWifiOnly = { wifiOnly ->
+                                scope.launch {
+                                    app.backupManager.updateAutoBackupConfig(
+                                        enabled = backupState.autoBackupEnabled,
+                                        wifiOnly = wifiOnly,
+                                        frequency = backupState.autoBackupFrequency
+                                    )
+                                }
+                            },
+                            onSetAutoBackupFrequency = { freq ->
+                                scope.launch {
+                                    app.backupManager.updateAutoBackupConfig(
+                                        enabled = backupState.autoBackupEnabled,
+                                        wifiOnly = backupState.autoBackupWifiOnly,
+                                        frequency = freq
+                                    )
+                                }
+                            },
+                            onSetYouTubeFallbackMode = { mode ->
+                                scope.launch { app.preferences.setYouTubeFallbackSearchMode(mode) }
+                            },
+                            onSetContinueVideoAudioInBackground = { enabled ->
+                                scope.launch { app.preferences.setContinueVideoAudioInBackground(enabled) }
+                            },
+                            onDeleteDuplicateTracks = { selectedDuplicates ->
+                                startBatchPermanentDeleteFlow(selectedDuplicates)
+                            },
+                            configProfiles = configProfiles,
+                            activeProfileId = activeProfileId,
+                            onCreateProfile = { profileName ->
+                                scope.launch {
+                                    val created = ConfigurationProfileStore.createProfile(context, app.preferences, profileName)
+                                    if (created != null) {
+                                        configProfiles = ConfigurationProfileStore.loadProfiles(context)
+                                        activeProfileId = created.id
+                                        noticeDialogTitle = "Perfil guardado"
+                                        noticeDialogMessage = "Se creó el perfil «${created.name}» con tus ajustes actuales."
+                                    }
+                                }
+                            },
+                            onApplyProfile = { profile ->
+                                scope.launch {
+                                    val ok = ConfigurationProfileStore.applyProfile(context, app.preferences, profile)
+                                    if (ok) {
+                                        activeProfileId = profile.id
+                                        noticeDialogTitle = "Perfil aplicado"
+                                        noticeDialogMessage = "Se aplicó «${profile.name}» correctamente."
+                                    }
+                                }
+                            },
+                            onUpdateProfile = { profileId ->
+                                scope.launch {
+                                    configProfiles = ConfigurationProfileStore.overwriteProfileWithCurrent(
+                                        context,
+                                        app.preferences,
+                                        profileId
+                                    )
+                                    activeProfileId = profileId
+                                    noticeDialogTitle = "Perfil actualizado"
+                                    noticeDialogMessage = "El perfil se actualizó con tu configuración actual."
+                                }
+                            },
+                            onRenameProfile = { profileId, newName ->
+                                configProfiles = ConfigurationProfileStore.renameProfile(context, profileId, newName)
+                            },
+                            onDeleteProfile = { profileId ->
+                                configProfiles = ConfigurationProfileStore.deleteProfile(context, profileId)
+                                activeProfileId = ConfigurationProfileStore.getActiveProfileId(context)
+                            },
+                            onSetReplayGainEnabled = { v -> scope.launch { app.preferences.setReplayGainEnabled(v) } },
+                            onSetReplayGainPreampDb = { v -> scope.launch { app.preferences.setReplayGainPreampDb(v) } },
+                            onSetAudiobookModeEnabled = { v -> scope.launch { app.preferences.setAudiobookModeEnabled(v) } },
+                            onSetAudiobookSpeed = { v ->
+                                scope.launch { app.preferences.setAudiobookSpeed(v) }
+                                if (settings.audiobookModeEnabled) app.playbackController.setPlaybackSpeed(v)
+                            },
+                            onOpenShuffleBlacklist = { showShuffleDialog = true },
+                            onOpenHomeLayoutCustomizer = { showHomeLayoutDialog = true },
+                            onOpenQuickActionsCustomizer = { showQuickActionsDialog = true },
+                            onOpenTags = { navController.navigate("tags") },
+                            onOpenSmartPlaylists = { navController.navigate("smart_playlists") },
+                            onOpenStats = { navController.navigate("stats") }
+                        )
+                    }
+
                     NavHost(
                         navController = navController,
                         startDestination = "splash",
@@ -894,7 +1204,7 @@ fun LumaNavHost(
                                     if (playbackState.currentKind == MediaKind.VIDEO && !playbackState.videoMinimizedToAudio) {
                                         navController.navigate("video_player")
                                     } else {
-                                        navController.navigate("player")
+                                        isPlayerOverlayOpen = true
                                     }
                                 },
                                 onTogglePlayPause = { app.playbackController.togglePlayPause() },
@@ -1194,343 +1504,28 @@ fun LumaNavHost(
                     }
 
                     composable(BottomNavTab.SETTINGS.route) {
-                        SettingsScreen(
-                            settings = settings,
-                            sleepTimer = playbackState.sleepTimer,
-                            scanSummary = scanSummary,
-                            permissionState = permissionState,
-                            duplicates = duplicates,
-                            allTracks = tracks,
-                            excludedPaths = excludedPaths,
-                            onRequestPermission = onRequestPermission,
-                            onOpenAppSettings = onOpenAppSettings,
-                            onSetThemeMode = { mode -> scope.launch { app.preferences.setThemeMode(mode) } },
-                            onSetAccentPreset = { preset -> scope.launch { app.preferences.setAccentPreset(preset) } },
-                            onPickCustomBackground = { uri ->
-                                scope.launch {
-                                    when (val res = app.artworkCacheManager.savePersistentBackgroundMedia(uri)) {
-                                        is BackgroundMediaSaveResult.Success -> {
-                                            app.preferences.setCustomBackground(res.filePath, res.type)
-                                        }
-                                        is BackgroundMediaSaveResult.Error -> {
-                                            noticeDialogTitle = "Fondo no compatible"
-                                            noticeDialogMessage = res.reason
-                                        }
-                                    }
-                                }
-                            },
-                            onRemoveCustomBackground = {
-                                scope.launch {
-                                    app.artworkCacheManager.clearCustomBackgrounds()
-                                    app.preferences.setCustomBackground(null, CustomBackgroundType.NONE)
-                                }
-                            },
-                            onSetPresetBackground = { presetId ->
-                                scope.launch {
-                                    app.preferences.setPresetBackground(presetId)
-                                }
-                            },
-                            onResetDefaultBackground = {
-                                scope.launch {
-                                    app.artworkCacheManager.clearCustomBackgrounds()
-                                    app.preferences.resetToDefaultBackground()
-                                }
-                            },
-                            onSetNowPlayingStyle = { style ->
-                                scope.launch { app.preferences.setNowPlayingStyle(style) }
-                            },
-                            onResetDefaultNowPlayingStyle = {
-                                scope.launch { app.preferences.setNowPlayingStyle(NowPlayingStyle.DEFAULT) }
-                            },
-                            currentPlaybackState = playbackState,
-                            currentProgressFlow = app.playbackController.progressState,
-                            currentTrackIsFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
-                            currentDynamicPalette = dynamicPalette,
-                            onGalleryVisibilityChanged = { visible ->
-                                isBackgroundGalleryOpen = visible
-                            },
-                            onSetBackgroundBlur = { v -> scope.launch { app.preferences.setBackgroundBlur(v) } },
-                            onSetBackgroundDim = { v -> scope.launch { app.preferences.setBackgroundDim(v) } },
-                            onSetBackgroundBrightness = { v -> scope.launch { app.preferences.setBackgroundBrightness(v) } },
-                            onSetCardTransparency = { v -> scope.launch { app.preferences.setCardTransparency(v) } },
-                            onSetGlassBlurLevel = { v -> scope.launch { app.preferences.setGlassBlurLevel(v) } },
-                            onSetLiquidGlassMode = { mode -> scope.launch { app.preferences.setLiquidGlassMode(mode) } },
-                            onSetAnimationsEnabled = { v -> scope.launch { app.preferences.setAnimationsEnabled(v) } },
-                            onSetMotionIntensity = { i -> scope.launch { app.preferences.setMotionIntensity(i) } },
-                            onSetReducedMotion = { v -> scope.launch { app.preferences.setReducedMotion(v) } },
-                            onSetBatterySaverMode = { v -> scope.launch { app.preferences.setBatterySaverMode(v) } },
-                            onSetHapticsEnabled = { v -> scope.launch { app.preferences.setHapticsEnabled(v) } },
-                            onSetArtworkAnimationEnabled = { v -> scope.launch { app.preferences.setArtworkAnimationEnabled(v) } },
-                            onSetDynamicBackgroundEnabled = { v -> scope.launch { app.preferences.setDynamicBackgroundEnabled(v) } },
-                            onSetLightingEffectsEnabled = { v -> scope.launch { app.preferences.setLightingEffectsEnabled(v) } },
-                            onSetGestureSensitivity = { s -> scope.launch { app.preferences.setGestureSensitivity(s) } },
-                            onSetCoverFlowEnabled = { v -> scope.launch { app.preferences.setCoverFlowEnabled(v) } },
-                            onSetLibraryViewStyle = { style -> scope.launch { app.preferences.setLibraryViewStyle(style) } },
-                            onSetTransitionSpeed = { speed -> scope.launch { app.preferences.setTransitionSpeed(speed) } },
-                            onSetCoverFlowPerspective = { v -> scope.launch { app.preferences.setCoverFlowPerspective(v) } },
-                            onSetCardScale = { v -> scope.launch { app.preferences.setCardScale(v) } },
-                            onSetVerticalStackEnabled = { v -> scope.launch { app.preferences.setVerticalStackEnabled(v) } },
-                            onSetVerticalStackPerspective = { v -> scope.launch { app.preferences.setVerticalStackPerspective(v) } },
-                            onSetVerticalStackCardScale = { v -> scope.launch { app.preferences.setVerticalStackCardScale(v) } },
-                            onSetVerticalStackOverlap = { v -> scope.launch { app.preferences.setVerticalStackOverlap(v) } },
-                            onSetVerticalStackSpeed = { v -> scope.launch { app.preferences.setVerticalStackSpeed(v) } },
-                            onSetVerticalStackMotionIntensity = { i -> scope.launch { app.preferences.setVerticalStackMotionIntensity(i) } },
-                            onSetPinchZoomEnabled = { v -> scope.launch { app.preferences.setPinchZoomEnabled(v) } },
-                            onSetDynamicColorsEnabled = { v -> scope.launch { app.preferences.setDynamicColorsEnabled(v) } },
-                            onSetLyricsAutoScrollEnabled = { v -> scope.launch { app.preferences.setLyricsAutoScrollEnabled(v) } },
-                            onSetLyricsKaraokeEnabled = { v -> scope.launch { app.preferences.setLyricsKaraokeEnabled(v) } },
-                            onSetLyricsFontScale = { v -> scope.launch { app.preferences.setLyricsFontScale(v) } },
-                            onSetVideoEffectsEnabled = { v -> scope.launch { app.preferences.setVideoEffectsEnabled(v) } },
-                            onSetGestureHapticsEnabled = { v -> scope.launch { app.preferences.setGestureHapticsEnabled(v) } },
-                            onRestoreDefaultAppearance = {
-                                scope.launch { app.preferences.restoreDefaultAppearance() }
-                            },
-                            onSetBackgroundPlayback = { v -> scope.launch { app.preferences.setBackgroundPlayback(v) } },
-                            onSetGaplessPlayback = { v -> scope.launch { app.preferences.setGaplessPlayback(v) } },
-                            onSetCrossfadeSeconds = { s -> scope.launch { app.preferences.setCrossfadeSeconds(s) } },
-                            onSetResumePlayback = { v -> scope.launch { app.preferences.setResumePlaybackOnStart(v) } },
-                            onSetQueueBehavior = { b -> scope.launch { app.preferences.setQueueBehavior(b) } },
-                            onSetAutoScan = { v -> scope.launch { app.preferences.setAutoScanOnStart(v) } },
-                            onScanNow = { scope.launch { app.repository.refreshLibrary() } },
-                            onClearArtworkCache = { scope.launch { app.repository.clearArtworkCache() } },
-                            onRemoveExcludedPath = { path -> scope.launch { app.repository.removeExcludedPath(path) } },
-                            notificationsPermissionGranted = notificationsPermissionGranted,
-                            onRequestNotificationPermission = onRequestNotificationPermission,
-                            onSetNotifications = { v ->
-                                scope.launch { app.preferences.setNotificationsEnabled(v) }
-                                if (v && !notificationsPermissionGranted) {
-                                    onRequestNotificationPermission()
-                                }
-                            },
-                            onSetSleepTimer = { mins -> app.playbackController.startSleepTimer(mins) },
-                            onOpenEqualizer = { navController.navigate("equalizer") },
-                            backupState = backupState,
-                            canManageMediaDirectly = MediaDeleteHelper.canManageMediaSilently(context),
-                            onOpenManageMediaSettings = {
-                                MediaDeleteHelper.createManageMediaSettingsIntent(context)?.let { intent ->
-                                    manageMediaSettingsLauncher.launch(intent)
-                                }
-                            },
-                            onGoogleSignIn = {
-                                val activity = context.findActivity()
-                                if (activity == null) {
-                                    noticeDialogTitle = "No disponible"
-                                    noticeDialogMessage = "No se encontró una actividad válida para abrir el selector de Google."
-                                } else {
-                                    scope.launch {
-                                        when (val signIn = app.backupManager.authManager.signInWithGoogle(activity)) {
-                                            is GoogleSignInOutcome.Success -> {
-                                                app.backupManager.onGoogleAccountSignedIn(signIn.profile)
-                                            }
-                                            is GoogleSignInOutcome.ConfigurationMissing -> {
-                                                noticeDialogTitle = "Configuración OAuth pendiente"
-                                                noticeDialogMessage = signIn.message
-                                            }
-                                            is GoogleSignInOutcome.Error -> {
-                                                noticeDialogTitle = "Inicio de sesión"
-                                                noticeDialogMessage = signIn.message
-                                            }
-                                            is GoogleSignInOutcome.Cancelled -> Unit
-                                        }
-                                    }
-                                }
-                            },
-                            onAuthorizeDrive = {
-                                triggerDriveAction(PendingDriveAction.AUTHORIZE_ONLY, null)
-                            },
-                            onUnlinkGoogleAccount = {
-                                scope.launch { app.backupManager.unlinkGoogleAccount() }
-                            },
-                            onStartBackupNow = {
-                                triggerDriveAction(PendingDriveAction.BACKUP, null)
-                            },
-                            onPauseBackup = {
-                                app.backupManager.pauseBackup()
-                            },
-                            onCancelBackupOrRestore = {
-                                app.backupManager.cancelActiveOperation()
-                            },
-                            onLoadBackupsList = {
-                                triggerDriveAction(PendingDriveAction.LOAD_LIST, null)
-                            },
-                            onRestoreBackup = { summary ->
-                                startRestoreFlow(summary)
-                            },
-                            onSetAutoBackupEnabled = { enabled ->
-                                scope.launch {
-                                    app.backupManager.updateAutoBackupConfig(
-                                        enabled = enabled,
-                                        wifiOnly = backupState.autoBackupWifiOnly,
-                                        frequency = backupState.autoBackupFrequency
-                                    )
-                                    if (enabled && !backupState.driveAuthorized) {
-                                        triggerDriveAction(PendingDriveAction.AUTHORIZE_ONLY, null)
-                                    }
-                                }
-                            },
-                            onSetAutoBackupWifiOnly = { wifiOnly ->
-                                scope.launch {
-                                    app.backupManager.updateAutoBackupConfig(
-                                        enabled = backupState.autoBackupEnabled,
-                                        wifiOnly = wifiOnly,
-                                        frequency = backupState.autoBackupFrequency
-                                    )
-                                }
-                            },
-                            onSetAutoBackupFrequency = { freq ->
-                                scope.launch {
-                                    app.backupManager.updateAutoBackupConfig(
-                                        enabled = backupState.autoBackupEnabled,
-                                        wifiOnly = backupState.autoBackupWifiOnly,
-                                        frequency = freq
-                                    )
-                                }
-                            },
-                            onSetYouTubeFallbackMode = { mode ->
-                                scope.launch { app.preferences.setYouTubeFallbackSearchMode(mode) }
-                            },
-                            onSetContinueVideoAudioInBackground = { enabled ->
-                                scope.launch { app.preferences.setContinueVideoAudioInBackground(enabled) }
-                            },
-                            onDeleteDuplicateTracks = { selectedDuplicates ->
-                                startBatchPermanentDeleteFlow(selectedDuplicates)
-                            },
-                            configProfiles = configProfiles,
-                            activeProfileId = activeProfileId,
-                            onCreateProfile = { profileName ->
-                                scope.launch {
-                                    val created = ConfigurationProfileStore.createProfile(context, app.preferences, profileName)
-                                    if (created != null) {
-                                        configProfiles = ConfigurationProfileStore.loadProfiles(context)
-                                        activeProfileId = created.id
-                                        noticeDialogTitle = "Perfil guardado"
-                                        noticeDialogMessage = "Se creó el perfil «${created.name}» con tus ajustes actuales."
-                                    }
-                                }
-                            },
-                            onApplyProfile = { profile ->
-                                scope.launch {
-                                    val ok = ConfigurationProfileStore.applyProfile(context, app.preferences, profile)
-                                    if (ok) {
-                                        activeProfileId = profile.id
-                                        noticeDialogTitle = "Perfil aplicado"
-                                        noticeDialogMessage = "Se aplicó «${profile.name}» correctamente."
-                                    }
-                                }
-                            },
-                            onUpdateProfile = { profileId ->
-                                scope.launch {
-                                    configProfiles = ConfigurationProfileStore.overwriteProfileWithCurrent(
-                                        context,
-                                        app.preferences,
-                                        profileId
-                                    )
-                                    activeProfileId = profileId
-                                    noticeDialogTitle = "Perfil actualizado"
-                                    noticeDialogMessage = "El perfil se actualizó con tu configuración actual."
-                                }
-                            },
-                            onRenameProfile = { profileId, newName ->
-                                configProfiles = ConfigurationProfileStore.renameProfile(context, profileId, newName)
-                            },
-                            onDeleteProfile = { profileId ->
-                                configProfiles = ConfigurationProfileStore.deleteProfile(context, profileId)
-                                activeProfileId = ConfigurationProfileStore.getActiveProfileId(context)
-                            },
-                            onSetReplayGainEnabled = { v -> scope.launch { app.preferences.setReplayGainEnabled(v) } },
-                            onSetReplayGainPreampDb = { v -> scope.launch { app.preferences.setReplayGainPreampDb(v) } },
-                            onSetAudiobookModeEnabled = { v -> scope.launch { app.preferences.setAudiobookModeEnabled(v) } },
-                            onSetAudiobookSpeed = { v ->
-                                scope.launch { app.preferences.setAudiobookSpeed(v) }
-                                if (settings.audiobookModeEnabled) app.playbackController.setPlaybackSpeed(v)
-                            },
-                            onOpenShuffleBlacklist = { showShuffleDialog = true },
-                            onOpenHomeLayoutCustomizer = { showHomeLayoutDialog = true },
-                            onOpenQuickActionsCustomizer = { showQuickActionsDialog = true },
-                            onOpenTags = { navController.navigate("tags") },
-                            onOpenSmartPlaylists = { navController.navigate("smart_playlists") },
-                            onOpenStats = { navController.navigate("stats") }
-                        )
+                        renderSettings(null)
                     }
 
                     composable(
-                        route = "player",
-                        enterTransition = {
-                            val dur = effects.duration(360)
-                            if (!effects.effectiveAnimations) fadeIn(tween(1))
-                            else slideInVertically(tween(dur, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.96f)
-                        },
-                        exitTransition = {
-                            val dur = effects.duration(280)
-                            if (!effects.effectiveAnimations) fadeOut(tween(1))
-                            else slideOutVertically(tween(dur, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(dur)) + scaleOut(tween(dur), targetScale = 0.96f)
-                        },
-                        popEnterTransition = {
-                            val dur = effects.duration(280)
-                            if (!effects.effectiveAnimations) fadeIn(tween(1)) else fadeIn(tween(dur))
-                        },
-                        popExitTransition = {
-                            val dur = effects.duration(280)
-                            if (!effects.effectiveAnimations) fadeOut(tween(1))
-                            else slideOutVertically(tween(dur, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(dur))
-                        }
-                    ) {
-                        val currentAudioTrack = remember(playbackState.currentMediaId, playbackState.currentKind, tracks) {
-                            if (playbackState.currentKind == MediaKind.AUDIO) {
-                                tracks.find { it.id == playbackState.currentMediaId }
-                            } else null
-                        }
-                        LaunchedEffect(playbackState.currentMediaId, playbackState.queue.size) {
-                            if (playbackState.currentMediaId == null && playbackState.queue.isEmpty()) {
-                                navController.popBackStack()
-                            }
-                        }
-                        ExpandedPlayerScreen(
-                            playbackState = playbackState,
-                            progressFlow = app.playbackController.progressState,
-                            isFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
-                            lyrics = currentLyrics,
-                            ambientColors = ambientColors,
-                            dynamicPalette = dynamicPalette,
-                            lyricsAutoScroll = settings.lyricsAutoScrollEnabled,
-                            lyricsKaraoke = settings.lyricsKaraokeEnabled,
-                            lyricsFontScale = settings.lyricsFontScale,
-                            onToggleLyricsAutoScroll = { v -> scope.launch { app.preferences.setLyricsAutoScrollEnabled(v) } },
-                            onCollapse = { navController.popBackStack() },
-                            onTogglePlayPause = { app.playbackController.togglePlayPause() },
-                            onNext = { app.playbackController.seekNext() },
-                            onPrevious = { app.playbackController.seekPrevious() },
-                            onSeekTo = { app.playbackController.seekTo(it) },
-                            onVolumeChange = { app.playbackController.setVolume(it) },
-                            onToggleShuffle = { app.playbackController.toggleShuffle() },
-                            onCycleRepeat = { app.playbackController.cycleRepeatMode() },
-                            onToggleFavorite = {
-                                playbackState.currentMediaId?.let { id ->
-                                    scope.launch { app.repository.toggleFavorite(id) }
-                                }
-                            },
-                            onOpenQueue = { navController.navigate("queue") },
-                            onOpenEqualizer = { navController.navigate("equalizer") },
-                            onSetSleepTimer = { mins -> app.playbackController.startSleepTimer(mins) },
-                            canDeleteCurrentTrack = currentAudioTrack != null,
-                            onDeleteCurrentTrack = {
-                                currentAudioTrack?.let { startPermanentDeleteFlow(it) }
-                            },
-                            audiobookModeEnabled = settings.audiobookModeEnabled,
-                            audiobookSpeed = settings.audiobookSpeed,
-                            replayGainEnabled = settings.replayGainEnabled,
-                            onSeekBy = { delta ->
-                                val nextPos = (liveProgress.positionMs + delta).coerceIn(0L, liveProgress.durationMs.coerceAtLeast(0L))
-                                app.playbackController.seekTo(nextPos)
-                            },
-                            onOpenTechInfo = currentAudioTrack?.let { t -> { techInfoTrack = t } },
-                            onOpenAssignTags = currentAudioTrack?.let { t -> { assignTagsTracks = listOf(t) } },
-                            onBlacklistCurrentTrack = currentAudioTrack?.let { t -> { scope.launch { app.repository.blacklistTrack(t) } } },
-                            onOpenAudiobookBookmarks = if (currentAudioTrack != null) ({ showBookmarksDialog = true }) else null,
-                            onOpenShuffleSettings = { showShuffleDialog = true },
-                            nowPlayingStyle = settings.nowPlayingStyle,
-                            onOpenNowPlayingGallery = { showNowPlayingGalleryFromPlayer = true }
+                        route = "settings/{category}",
+                        arguments = listOf(
+                            navArgument("category") { type = NavType.StringType }
                         )
+                    ) { backStackEntry ->
+                        val cat = SettingsCategory.fromRouteKey(backStackEntry.arguments?.getString("category"))
+                        if (cat == null) {
+                            LaunchedEffect(Unit) { navController.popBackStack() }
+                        } else {
+                            renderSettings(cat)
+                        }
+                    }
+
+                    composable("player") {
+                        LaunchedEffect(Unit) {
+                            isPlayerOverlayOpen = true
+                            navController.popBackStack()
+                        }
                     }
 
                     composable("video_player") {
@@ -1782,7 +1777,7 @@ fun LumaNavHost(
                                 app.playbackController.setVideoMinimizedToAudio(false)
                                 navController.navigate("video_player")
                             } else {
-                                navController.navigate("player")
+                                isPlayerOverlayOpen = true
                             }
                         },
                         onTogglePlayPause = { app.playbackController.togglePlayPause() },
@@ -1790,8 +1785,100 @@ fun LumaNavHost(
                         onPrevious = { app.playbackController.seekPrevious() }
                     )
                     LiquidGlassBottomNav(
-                        currentRoute = currentRoute,
+                        currentRoute = if (isSettingsCategoryRoute) BottomNavTab.SETTINGS.route else currentRoute,
                         onSelectTab = selectMainTab
+                    )
+                }
+            }
+        }
+
+        if (isPlayerOverlayVisible) {
+            BackHandler(enabled = true) {
+                isPlayerOverlayOpen = false
+            }
+        }
+        AnimatedVisibility(
+            visible = isPlayerOverlayVisible,
+            enter = if (!effects.effectiveAnimations) fadeIn(tween(1))
+            else fadeIn(tween(effects.duration(260))),
+            exit = if (!effects.effectiveAnimations) fadeOut(tween(1))
+            else fadeOut(tween(effects.duration(220))),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val sheetEnter = if (!effects.effectiveAnimations) EnterTransition.None
+            else slideInVertically(tween(effects.duration(340), easing = FastOutSlowInEasing)) { it } +
+                scaleIn(tween(effects.duration(340), easing = FastOutSlowInEasing), initialScale = 0.96f)
+            val sheetExit = if (!effects.effectiveAnimations) ExitTransition.None
+            else slideOutVertically(tween(effects.duration(280), easing = FastOutSlowInEasing)) { it } +
+                scaleOut(tween(effects.duration(280), easing = FastOutSlowInEasing), targetScale = 0.97f)
+            val currentAudioTrack = remember(playbackState.currentMediaId, playbackState.currentKind, tracks) {
+                if (playbackState.currentKind == MediaKind.AUDIO) {
+                    tracks.find { it.id == playbackState.currentMediaId }
+                } else null
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.44f))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                        }
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                ) {
+                    ExpandedPlayerScreen(
+                        playbackState = playbackState,
+                        progressFlow = app.playbackController.progressState,
+                        isFavorite = playbackState.currentMediaId?.let { favoriteIds.contains(it) } == true,
+                        lyrics = currentLyrics,
+                        ambientColors = ambientColors,
+                        dynamicPalette = dynamicPalette,
+                        lyricsAutoScroll = settings.lyricsAutoScrollEnabled,
+                        lyricsKaraoke = settings.lyricsKaraokeEnabled,
+                        lyricsFontScale = settings.lyricsFontScale,
+                        onToggleLyricsAutoScroll = { v -> scope.launch { app.preferences.setLyricsAutoScrollEnabled(v) } },
+                        onCollapse = { isPlayerOverlayOpen = false },
+                        onTogglePlayPause = { app.playbackController.togglePlayPause() },
+                        onNext = { app.playbackController.seekNext() },
+                        onPrevious = { app.playbackController.seekPrevious() },
+                        onSeekTo = { app.playbackController.seekTo(it) },
+                        onVolumeChange = { app.playbackController.setVolume(it) },
+                        onToggleShuffle = { app.playbackController.toggleShuffle() },
+                        onCycleRepeat = { app.playbackController.cycleRepeatMode() },
+                        onToggleFavorite = {
+                            playbackState.currentMediaId?.let { id ->
+                                scope.launch { app.repository.toggleFavorite(id) }
+                            }
+                        },
+                        onOpenQueue = { navController.navigate("queue") },
+                        onOpenEqualizer = { navController.navigate("equalizer") },
+                        onSetSleepTimer = { mins -> app.playbackController.startSleepTimer(mins) },
+                        canDeleteCurrentTrack = currentAudioTrack != null,
+                        onDeleteCurrentTrack = {
+                            currentAudioTrack?.let { startPermanentDeleteFlow(it) }
+                        },
+                        audiobookModeEnabled = settings.audiobookModeEnabled,
+                        audiobookSpeed = settings.audiobookSpeed,
+                        replayGainEnabled = settings.replayGainEnabled,
+                        onSeekBy = { delta ->
+                            val nextPos = (liveProgress.positionMs + delta).coerceIn(0L, liveProgress.durationMs.coerceAtLeast(0L))
+                            app.playbackController.seekTo(nextPos)
+                        },
+                        onOpenTechInfo = currentAudioTrack?.let { t -> { techInfoTrack = t } },
+                        onOpenAssignTags = currentAudioTrack?.let { t -> { assignTagsTracks = listOf(t) } },
+                        onBlacklistCurrentTrack = currentAudioTrack?.let { t -> { scope.launch { app.repository.blacklistTrack(t) } } },
+                        onOpenAudiobookBookmarks = if (currentAudioTrack != null) ({ showBookmarksDialog = true }) else null,
+                        onOpenShuffleSettings = { showShuffleDialog = true },
+                        nowPlayingStyle = settings.nowPlayingStyle,
+                        onOpenNowPlayingGallery = { showNowPlayingGalleryFromPlayer = true },
+                        applySystemBarPadding = true
                     )
                 }
             }

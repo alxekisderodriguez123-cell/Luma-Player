@@ -84,6 +84,15 @@ import com.xanderai.lumaplayer.ui.screens.AureoMint
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import kotlin.math.roundToInt
 
+internal fun formatStudioSpeed(speed: Float): String {
+    val rounded = (speed * 100f).roundToInt() / 100f
+    return if (kotlin.math.abs(rounded * 10f - (rounded * 10f).roundToInt()) < 0.01f) {
+        String.format(Locale.US, "%.1fx", rounded)
+    } else {
+        String.format(Locale.US, "%.2fx", rounded)
+    }
+}
+
 @Composable
 internal fun StudioClipsPanel(
     selectedClip: StudioClip?,
@@ -486,7 +495,7 @@ internal fun StudioSpeedPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = selectedClip?.let { "Velocidad del clip (${String.format(Locale.US, "%.2gx", it.safeSpeed)})" }
+                text = selectedClip?.let { "Velocidad del clip (${formatStudioSpeed(it.safeSpeed)})" }
                     ?: "Selecciona un clip para cambiar la velocidad",
                 color = palette.textPrimary,
                 fontSize = 13.sp,
@@ -507,10 +516,11 @@ internal fun StudioSpeedPanel(
         ) {
             StudioTimelineMath.SPEED_OPTIONS.forEach { spd ->
                 val isSelected = selectedClip != null && kotlin.math.abs(selectedClip.safeSpeed - spd) < 0.02f
+                val label = formatStudioSpeed(spd)
                 val tag = when {
-                    spd < 1f -> "Lenta ${spd}x"
-                    spd == 1f -> "Normal 1x"
-                    else -> "Rápida ${spd}x"
+                    spd < 1f -> "Lenta $label"
+                    spd == 1f -> "Normal 1.0x"
+                    else -> "Rápida $label"
                 }
                 Box(
                     modifier = Modifier

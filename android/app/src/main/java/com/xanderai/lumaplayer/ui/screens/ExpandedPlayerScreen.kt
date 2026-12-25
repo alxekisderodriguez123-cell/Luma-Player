@@ -43,7 +43,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -183,7 +185,8 @@ fun ExpandedPlayerScreen(
     onOpenAudiobookBookmarks: (() -> Unit)? = null,
     onOpenShuffleSettings: (() -> Unit)? = null,
     nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.DEFAULT,
-    onOpenNowPlayingGallery: (() -> Unit)? = null
+    onOpenNowPlayingGallery: (() -> Unit)? = null,
+    applySystemBarPadding: Boolean = false
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -554,6 +557,12 @@ fun ExpandedPlayerScreen(
         }
     }
 
+    val foregroundInsetModifier = if (applySystemBarPadding) {
+        Modifier.statusBarsPadding().navigationBarsPadding()
+    } else {
+        Modifier
+    }
+
     if (!showLyrics) {
         NowPlayingStyleStage(
             style = nowPlayingStyle,
@@ -570,7 +579,8 @@ fun ExpandedPlayerScreen(
             replayGainEnabled = replayGainEnabled,
             swipeDirection = swipeDirection,
             callbacks = renderCallbacks,
-            topBarContent = { immersiveOverlay -> HeaderBar(immersiveOverlay) }
+            topBarContent = { immersiveOverlay -> HeaderBar(immersiveOverlay) },
+            foregroundModifier = foregroundInsetModifier
         )
     } else {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -585,20 +595,18 @@ fun ExpandedPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                    .then(foregroundInsetModifier)
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 HeaderBar(immersiveOverlay = false)
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                LiquidGlassCard(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    cornerRadius = 26.dp,
-                    strong = true,
-                    tier = LumaGlassTier.MODAL
+                        .weight(1f)
                 ) {
                     if (lyrics.isEmpty()) {
                         Box(
