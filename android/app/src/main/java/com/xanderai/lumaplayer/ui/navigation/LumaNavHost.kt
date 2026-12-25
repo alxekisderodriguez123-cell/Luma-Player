@@ -1816,6 +1816,10 @@ fun LumaNavHost(
                     tracks.find { it.id == playbackState.currentMediaId }
                 } else null
             }
+            val sheetAnimatedModifier = Modifier
+                .fillMaxSize()
+                .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1827,12 +1831,7 @@ fun LumaNavHost(
                         }
                     }
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
-                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                ) {
+                Box(modifier = sheetAnimatedModifier) {
                     ExpandedPlayerScreen(
                         playbackState = playbackState,
                         progressFlow = app.playbackController.progressState,

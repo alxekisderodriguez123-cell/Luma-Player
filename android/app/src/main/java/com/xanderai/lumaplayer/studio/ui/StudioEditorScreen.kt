@@ -1047,7 +1047,8 @@ private fun StudioTimelineSection(
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)
     ) {
-        val timelineWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val availableWidth = maxWidth
+        val timelineWidthPx = with(density) { availableWidth.toPx() }.coerceAtLeast(1f)
         val markerCount = remember(totalDurationMs) {
             when {
                 totalDurationMs <= 0L -> 5
@@ -1120,7 +1121,7 @@ private fun StudioTimelineSection(
                         (clip.effectiveDurationMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0.18f, 1f)
                     } else 0.45f
                     val cardWidth = if (placements.size == 1) {
-                        (maxWidth - 52.dp).coerceAtLeast(180.dp)
+                        (availableWidth - 52.dp).coerceAtLeast(180.dp)
                     } else {
                         (96f + clipFraction * 160f).dp
                     }
