@@ -1,65 +1,71 @@
 package com.xanderai.lumaplayer.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -71,6 +77,7 @@ import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.RepeatMode
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import com.xanderai.lumaplayer.ui.theme.defaultDynamicPaletteFor
 import java.util.Locale
@@ -80,6 +87,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
 
 @Composable
 internal fun NowPlayingGalleryDialog(
@@ -96,25 +107,148 @@ internal fun NowPlayingGalleryDialog(
     onDismiss: () -> Unit
 ) {
     val palette = LocalLumaPalette.current
+    val effects = LocalLumaEffects.current
     val haptics = rememberLumaHaptics()
+    val scope = rememberCoroutineScope()
     val settingsAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
 
-    var previewStyle by remember(initialPreviewStyle) { mutableStateOf(initialPreviewStyle) }
+    val styles = remember { NowPlayingStyle.entries }
+    val startStyle = initialPreviewStyle ?: activeStyle
+    val initialIndex = remember(startStyle, styles) {
+        styles.indexOf(startStyle).coerceAtLeast(0)
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = initialIndex,
+        pageCount = { styles.size }
+    )
+
+    val currentIndex = pagerState.currentPage.coerceIn(0, styles.lastIndex)
+    val currentStyle = styles[currentIndex]
+    val isCurrentlyApplied = activeStyle == currentStyle
     val isDefaultActive = activeStyle == NowPlayingStyle.DEFAULT
 
+    // Interactive mode lets the user test Play/Pause/Seek/Shuffle/Favorite on the centered
+    // real NowPlayingStyleStage without touching real Media3 playback or conflicting with pager swipes.
+    var interactiveMode by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState.currentPage) {
+        interactiveMode = false
+    }
+
+    // Shared local preview state so browsing all 6 designs never allocates extra flows or restarts audio.
+    val sourceProgress by progressFlow.collectAsState()
+    val hasActiveTrack = playbackState.currentMediaId != null && playbackState.currentTitle.isNotBlank()
+
+    var previewPlaying by remember(playbackState.currentMediaId) {
+        mutableStateOf(if (hasActiveTrack) playbackState.isPlaying else true)
+    }
+    var previewShuffle by remember(playbackState.currentMediaId) {
+        mutableStateOf(playbackState.shuffleEnabled)
+    }
+    var previewRepeat by remember(playbackState.currentMediaId) {
+        mutableStateOf(playbackState.repeatMode)
+    }
+    var previewVolume by remember(playbackState.currentMediaId) {
+        mutableFloatStateOf(if (hasActiveTrack) playbackState.volume else 0.85f)
+    }
+    var previewFavorite by remember(playbackState.currentMediaId, isFavorite) {
+        mutableStateOf(isFavorite)
+    }
+
+    val previewDurationMs = remember(hasActiveTrack, playbackState.durationMs, sourceProgress.durationMs) {
+        if (hasActiveTrack) {
+            sourceProgress.durationMs.takeIf { it > 0L }
+                ?: playbackState.durationMs.takeIf { it > 0L }
+                ?: 202_000L
+        } else {
+            202_000L
+        }
+    }
+    val initialPreviewPosMs = remember(hasActiveTrack, sourceProgress.positionMs, previewDurationMs) {
+        if (hasActiveTrack) sourceProgress.positionMs.coerceIn(0L, previewDurationMs) else 79_000L
+    }
+    val previewProgressFlow = remember(playbackState.currentMediaId) {
+        MutableStateFlow(PlaybackProgress(positionMs = initialPreviewPosMs, durationMs = previewDurationMs))
+    }
+
+    val previewPlaybackState = remember(
+        hasActiveTrack,
+        playbackState,
+        previewPlaying,
+        previewShuffle,
+        previewRepeat,
+        previewVolume,
+        previewDurationMs
+    ) {
+        if (hasActiveTrack) {
+            playbackState.copy(
+                isPlaying = previewPlaying,
+                shuffleEnabled = previewShuffle,
+                repeatMode = previewRepeat,
+                volume = previewVolume,
+                durationMs = previewDurationMs
+            )
+        } else {
+            PlaybackUiState(
+                currentMediaId = -1L,
+                currentTitle = "La Locura Está en Mí",
+                currentSubtitle = "Santaflow, Porta, Eneyser",
+                isPlaying = previewPlaying,
+                shuffleEnabled = previewShuffle,
+                repeatMode = previewRepeat,
+                volume = previewVolume,
+                durationMs = previewDurationMs
+            )
+        }
+    }
+
+    val fallbackDynamic = remember(palette) { defaultDynamicPaletteFor(palette) }
+    val activeDynamic = dynamicPalette?.takeIf { it.hasArtwork && hasActiveTrack } ?: fallbackDynamic
+
+    val previewCallbacks = remember(previewDurationMs, previewProgressFlow) {
+        NowPlayingRenderCallbacks(
+            onTogglePlayPause = { previewPlaying = !previewPlaying },
+            onNext = {},
+            onPrevious = {},
+            onSeekTo = { target ->
+                val clamped = target.coerceIn(0L, previewDurationMs)
+                previewProgressFlow.value = PlaybackProgress(clamped, previewDurationMs)
+            },
+            onVolumeChange = { v -> previewVolume = v.coerceIn(0f, 1f) },
+            onToggleShuffle = { previewShuffle = !previewShuffle },
+            onCycleRepeat = {
+                previewRepeat = when (previewRepeat) {
+                    RepeatMode.OFF -> RepeatMode.ALL
+                    RepeatMode.ALL -> RepeatMode.ONE
+                    RepeatMode.ONE -> RepeatMode.OFF
+                }
+            },
+            onToggleFavorite = { previewFavorite = !previewFavorite },
+            onOpenQueue = {},
+            onOpenEqualizer = {},
+            onOpenTimer = {},
+            onShare = {},
+            onSeekBy = { delta ->
+                val cur = previewProgressFlow.value.positionMs
+                val next = (cur + delta).coerceIn(0L, previewDurationMs)
+                previewProgressFlow.value = PlaybackProgress(next, previewDurationMs)
+            },
+            onOpenBookmarks = {}
+        )
+    }
+
     Dialog(
-        onDismissRequest = {
-            if (previewStyle != null) {
-                previewStyle = null
-            } else {
-                onDismiss()
-            }
-        },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
         )
     ) {
+        ConfigureEdgeToEdgeDialogWindow(isDark = palette.isDark)
+        BackHandler(onBack = onDismiss)
+
+        val safePadding = rememberGallerySafePadding()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -128,146 +262,184 @@ internal fun NowPlayingGalleryDialog(
                     )
                 )
         ) {
-            val activePreview = previewStyle
-            if (activePreview != null) {
-                NowPlayingPreviewOverlay(
-                    style = activePreview,
-                    isApplied = activeStyle == activePreview,
-                    sourcePlaybackState = playbackState,
-                    sourceProgressFlow = progressFlow,
-                    initialIsFavorite = isFavorite,
-                    dynamicPalette = dynamicPalette,
-                    audiobookSpeed = audiobookSpeed,
-                    replayGainEnabled = replayGainEnabled,
+            // Subtle ambient radial sheen matching Liquid Glass Aureo identity
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                AureoGoldRich.copy(alpha = if (palette.isDark) 0.08f else 0.06f),
+                                settingsAccent.copy(alpha = if (palette.isDark) 0.07f else 0.05f),
+                                Color.Transparent
+                            ),
+                            radius = 960f
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(safePadding)
+            ) {
+                // Always-visible top bar: Volver | Style Name & Badge | Aplicar diseño
+                GalleryTopActionBar(
+                    title = currentStyle.title,
+                    subtitle = buildString {
+                        append(currentStyle.badge)
+                        if (isCurrentlyApplied) append(" · Activo")
+                    },
+                    applyLabel = "Aplicar diseño",
+                    appliedLabel = "Aplicado",
+                    isApplied = isCurrentlyApplied,
                     settingsAccent = settingsAccent,
                     haptics = haptics,
-                    onBack = { previewStyle = null },
-                    onApply = {
-                        haptics.impact()
-                        onApplyStyle(activePreview)
-                        previewStyle = null
-                    }
+                    onBack = onDismiss,
+                    onApply = { onApplyStyle(currentStyle) }
                 )
-            } else {
-                Column(
+
+                // Protagonist Horizontal Carousel displaying real NowPlayingStyleStage previews
+                BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
-                    NowPlayingGalleryHeader(
-                        canResetToDefault = !isDefaultActive,
-                        settingsAccent = settingsAccent,
-                        haptics = haptics,
-                        onBack = onDismiss,
-                        onResetToDefault = onResetToDefault
-                    )
+                    val availableWidth = maxWidth
+                    val availableHeight = maxHeight
+                    val isCompactHeight = availableHeight < 420.dp
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    val maxCardWidth = (availableWidth - 64.dp).coerceIn(190.dp, 390.dp)
+                    val cardHeight = (availableHeight - 16.dp).coerceAtLeast(280.dp)
+                    // Keep realistic smartphone proportion so the 6 Now Playing layouts feel authentic
+                    val phoneWidthFromHeight = (cardHeight.value * 0.54f).dp
+                    val cardWidth = minOf(maxCardWidth, phoneWidthFromHeight.coerceAtLeast(180.dp))
+                    val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
 
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(
-                            items = NowPlayingStyle.entries,
-                            key = { it.id }
-                        ) { style ->
-                            val isActive = style == activeStyle
-                            NowPlayingStyleGridCard(
+                    val carouselBlock: @Composable (Modifier, Dp, Dp) -> Unit = { blockModifier, cW, cH ->
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = !interactiveMode,
+                            contentPadding = PaddingValues(horizontal = horizontalContentPadding),
+                            pageSpacing = 16.dp,
+                            beyondViewportPageCount = 1,
+                            key = { idx -> styles[idx].id },
+                            modifier = blockModifier
+                        ) { page ->
+                            val style = styles[page]
+                            val isItemApplied = activeStyle == style
+                            val pageOffset = abs(
+                                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            ).coerceIn(0f, 1f)
+                            val allowMotion = effects.effectiveAnimations && !effects.reducedMotion
+
+                            val cardScale = if (allowMotion) {
+                                lerpFloat(1f, 0.88f, pageOffset)
+                            } else {
+                                if (page == currentIndex) 1f else 0.94f
+                            }
+                            val cardAlpha = if (allowMotion) {
+                                lerpFloat(1f, 0.58f, pageOffset)
+                            } else {
+                                if (page == currentIndex) 1f else 0.72f
+                            }
+
+                            // Render the real NowPlayingStyleStage for the active protagonist (and
+                            // incoming neighbor during swipe) while keeping off-center cards lightweight.
+                            val renderFullStage = page == pagerState.currentPage ||
+                                page == pagerState.settledPage ||
+                                pageOffset < 0.82f
+
+                            NowPlayingCarouselCard(
                                 style = style,
-                                isActive = isActive,
+                                isActive = isItemApplied,
+                                isCurrentPage = page == currentIndex,
+                                renderFullStage = renderFullStage,
+                                interactiveMode = interactiveMode && page == currentIndex,
+                                cardWidth = cW,
+                                cardHeight = cH,
+                                previewPlaybackState = previewPlaybackState,
+                                previewProgressFlow = previewProgressFlow,
+                                isFavorite = previewFavorite,
+                                activeDynamic = activeDynamic,
+                                audiobookSpeed = audiobookSpeed,
+                                replayGainEnabled = replayGainEnabled,
+                                callbacks = previewCallbacks,
                                 settingsAccent = settingsAccent,
-                                onClick = {
-                                    haptics.tick()
-                                    previewStyle = style
-                                }
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = cardScale
+                                        scaleY = cardScale
+                                        alpha = cardAlpha
+                                    }
+                                    .clickable(enabled = page != currentIndex) {
+                                        haptics.tick()
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    }
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun NowPlayingGalleryHeader(
-    canResetToDefault: Boolean,
-    settingsAccent: Color,
-    haptics: LumaHapticsController,
-    onBack: () -> Unit,
-    onResetToDefault: () -> Unit
-) {
-    val palette = LocalLumaPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = {
-            haptics.tick()
-            onBack()
-        }) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Volver",
-                tint = palette.textPrimary
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Estilos de reproductor",
-                color = palette.textPrimary,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${NowPlayingStyle.entries.size} diseños Now Playing · Toca uno para previsualizar",
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (canResetToDefault) {
-            Row(
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .clip(CircleShape)
-                    .background(if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassSurface)
-                    .border(
-                        1.dp,
-                        if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder,
-                        CircleShape
-                    )
-                    .clickable {
+                    if (isCompactHeight) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            carouselBlock(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(cardHeight)
+                                    .padding(vertical = 6.dp),
+                                cardWidth,
+                                (cardHeight - 12.dp).coerceAtLeast(260.dp)
+                            )
+                        }
+                    } else {
+                        carouselBlock(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(top = 8.dp, bottom = 8.dp),
+                            cardWidth,
+                            cardHeight - 16.dp
+                        )
+                    }
+                }
+
+                // Bottom metadata, position indicator, Probar toggle & Original reset
+                NowPlayingCarouselFooter(
+                    style = currentStyle,
+                    currentIndex = currentIndex,
+                    totalCount = styles.size,
+                    isApplied = isCurrentlyApplied,
+                    interactiveMode = interactiveMode,
+                    canResetToDefault = !isDefaultActive,
+                    settingsAccent = settingsAccent,
+                    haptics = haptics,
+                    onToggleInteractive = {
+                        haptics.tick()
+                        interactiveMode = !interactiveMode
+                    },
+                    onPrevious = {
+                        if (currentIndex > 0) {
+                            haptics.tick()
+                            scope.launch { pagerState.animateScrollToPage(currentIndex - 1) }
+                        }
+                    },
+                    onNext = {
+                        if (currentIndex < styles.lastIndex) {
+                            haptics.tick()
+                            scope.launch { pagerState.animateScrollToPage(currentIndex + 1) }
+                        }
+                    },
+                    onResetToDefault = {
                         haptics.impact()
                         onResetToDefault()
+                        val defaultIdx = styles.indexOf(NowPlayingStyle.DEFAULT).coerceAtLeast(0)
+                        scope.launch { pagerState.animateScrollToPage(defaultIdx) }
                     }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Restore,
-                    contentDescription = null,
-                    tint = settingsAccent,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "Original",
-                    color = palette.textPrimary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
                 )
             }
         }
@@ -275,105 +447,352 @@ private fun NowPlayingGalleryHeader(
 }
 
 @Composable
-private fun NowPlayingStyleGridCard(
+private fun NowPlayingCarouselCard(
     style: NowPlayingStyle,
     isActive: Boolean,
+    isCurrentPage: Boolean,
+    renderFullStage: Boolean,
+    interactiveMode: Boolean,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    previewPlaybackState: PlaybackUiState,
+    previewProgressFlow: StateFlow<PlaybackProgress>,
+    isFavorite: Boolean,
+    activeDynamic: DynamicArtworkPalette,
+    audiobookSpeed: Float,
+    replayGainEnabled: Boolean,
+    callbacks: NowPlayingRenderCallbacks,
     settingsAccent: Color,
-    onClick: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalLumaPalette.current
-    val shape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(26.dp)
+
+    // Virtual full-phone dimensions scaled proportionally to match the exact card frame so every
+    // NowPlayingStyleStage layout preserves crisp typography, cover framing, and button spacing.
+    val targetVirtualWidth = 380f
+    val targetVirtualHeight = 720f
+    val safeCardW = cardWidth.value.coerceAtLeast(160f)
+    val safeCardH = cardHeight.value.coerceAtLeast(240f)
+    val fitScale = minOf(safeCardW / targetVirtualWidth, safeCardH / targetVirtualHeight)
+        .coerceIn(0.36f, 1.0f)
+    val virtualWidth = (safeCardW / fitScale).dp
+    val virtualHeight = (safeCardH / fitScale).dp
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(0.62f)
-            .clip(shape)
-            .background(Color(0xFF0B1117))
+        modifier = modifier
+            .clip(cardShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        palette.backgroundTop.copy(alpha = 0.96f),
+                        palette.backgroundMid.copy(alpha = 0.98f),
+                        palette.backgroundBottom
+                    )
+                )
+            )
             .border(
                 width = if (isActive) 2.dp else 1.dp,
-                color = if (isActive) settingsAccent else Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.25f),
-                shape = shape
-            )
-            .clickable(onClick = onClick)
+                color = if (isActive) settingsAccent else Color.White.copy(alpha = if (palette.isDark) 0.18f else 0.30f),
+                shape = cardShape
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        // Miniature architectural preview of the layout
-        NowPlayingStyleMiniature(
-            style = style,
-            accentColor = settingsAccent,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (renderFullStage) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .requiredSize(width = virtualWidth, height = virtualHeight)
+                        .graphicsLayer {
+                            scaleX = fitScale
+                            scaleY = fitScale
+                        }
+                ) {
+                    NowPlayingStyleStage(
+                        style = style,
+                        playbackState = previewPlaybackState,
+                        progressFlow = previewProgressFlow,
+                        isFavorite = isFavorite,
+                        activeDynamic = activeDynamic,
+                        dynPrimary = activeDynamic.primary,
+                        dynSecondary = activeDynamic.secondary,
+                        dynAccent = activeDynamic.accent,
+                        dynContrast = activeDynamic.contrast,
+                        dynTitleTint = palette.textPrimary,
+                        audiobookSpeed = audiobookSpeed,
+                        replayGainEnabled = replayGainEnabled,
+                        swipeDirection = 1,
+                        callbacks = callbacks,
+                        topBarContent = { immersiveOverlay ->
+                            PreviewNowPlayingHeaderBar(
+                                immersiveOverlay = immersiveOverlay,
+                                indicatorColor = activeDynamic.secondary
+                            )
+                        }
+                    )
+                }
+            }
 
-        // Top badge + active checkmark matching BackgroundGalleryScreen
+            // When browsing the carousel (default), block NowPlayingStyleStage's internal swipe
+            // listener without consuming events so horizontal drags bubble smoothly to HorizontalPager.
+            if (!interactiveMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent()
+                                }
+                            }
+                        }
+                )
+            }
+        } else {
+            // Lightweight vector preview for off-center peeking cards so only active pages render fully
+            NowPlayingStyleMiniature(
+                style = style,
+                accentColor = settingsAccent,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Discreet top status chips (design badge + active indicator)
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = style.badge.uppercase(Locale.getDefault()),
                 color = Color.White,
-                fontSize = 8.5.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
+                letterSpacing = 0.5.sp,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.60f))
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.5.dp)
             )
 
             if (isActive) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(22.dp)
                         .clip(CircleShape)
-                        .background(settingsAccent),
-                    contentAlignment = Alignment.Center
+                        .background(settingsAccent)
+                        .padding(horizontal = 8.dp, vertical = 3.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Diseño activo",
                         tint = Color(0xFF07131C),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = "EN USO",
+                        color = Color(0xFF07131C),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                        maxLines = 1
                     )
                 }
             }
         }
 
-        // Bottom caption scrim
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.72f),
-                            Color.Black.copy(alpha = 0.90f)
-                        )
-                    )
+        // Subtle interactive hint while testing controls on the active card
+        if (interactiveMode && isCurrentPage) {
+            Text(
+                text = "Modo prueba activo · Pulsa «Deslizar» para cambiar",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp, start = 12.dp, end = 12.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.68f))
+                    .border(1.dp, settingsAccent.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingCarouselFooter(
+    style: NowPlayingStyle,
+    currentIndex: Int,
+    totalCount: Int,
+    isApplied: Boolean,
+    interactiveMode: Boolean,
+    canResetToDefault: Boolean,
+    settingsAccent: Color,
+    haptics: LumaHapticsController,
+    onToggleInteractive: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onResetToDefault: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val navBg = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassSurface
+    val navBorder = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder
+    val toggleBg by animateColorAsState(
+        targetValue = if (interactiveMode) settingsAccent.copy(alpha = 0.22f) else navBg,
+        animationSpec = tween(durationMillis = 180),
+        label = "np_interactive_bg"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = if (isApplied) "En uso actualmente · ${style.subtitle}" else style.subtitle,
+            color = if (isApplied) settingsAccent else palette.textSecondary,
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+
+        // Row 1: Dot indicator with compact prev/next chevrons
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(navBg)
+                    .border(1.dp, navBorder, CircleShape)
+                    .clickable(enabled = currentIndex > 0, onClick = onPrevious),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "Anterior",
+                    tint = if (currentIndex > 0) palette.textPrimary else palette.textMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp)
                 )
-                .padding(horizontal = 10.dp, vertical = 9.dp)
+            }
+
+            CarouselDotIndicator(
+                currentIndex = currentIndex,
+                totalCount = totalCount,
+                accentColor = settingsAccent,
+                inactiveColor = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.textMuted.copy(alpha = 0.30f)
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(navBg)
+                    .border(1.dp, navBorder, CircleShape)
+                    .clickable(enabled = currentIndex < totalCount - 1, onClick = onNext),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Siguiente",
+                    tint = if (currentIndex < totalCount - 1) palette.textPrimary else palette.textMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Row 2: Position counter + Probar/Deslizar toggle + optional "Original" restore button
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = style.title,
-                color = Color.White,
-                fontSize = 13.sp,
+                text = "${currentIndex + 1} / $totalCount",
+                color = palette.textPrimary,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(navBg)
+                    .border(1.dp, navBorder, CircleShape)
+                    .padding(horizontal = 11.dp, vertical = 5.dp)
             )
-            Text(
-                text = if (isActive) "En uso actualmente" else style.subtitle,
-                color = if (isActive) settingsAccent else Color.White.copy(alpha = 0.74f),
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(toggleBg)
+                    .border(
+                        1.dp,
+                        if (interactiveMode) settingsAccent.copy(alpha = 0.65f) else navBorder,
+                        CircleShape
+                    )
+                    .clickable(onClick = onToggleInteractive)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (interactiveMode) Icons.Rounded.Swipe else Icons.Rounded.TouchApp,
+                    contentDescription = null,
+                    tint = if (interactiveMode) settingsAccent else palette.textPrimary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = if (interactiveMode) "Deslizar" else "Probar",
+                    color = palette.textPrimary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            if (canResetToDefault) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(navBg)
+                        .border(1.dp, navBorder, CircleShape)
+                        .clickable { onResetToDefault() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = "Restaurar diseño original",
+                        tint = settingsAccent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "Original",
+                        color = palette.textPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
     }
 }
@@ -705,295 +1124,6 @@ internal fun NowPlayingStyleMiniature(
             )
             drawCircle(color = Color.White.copy(alpha = 0.55f), radius = 3.dp.toPx(), center = Offset(cx + w * 0.14f, controlsY))
             drawCircle(color = accentColor.copy(alpha = 0.65f), radius = 3.dp.toPx(), center = Offset(cx + w * 0.26f, controlsY))
-        }
-    }
-}
-
-@Composable
-private fun NowPlayingPreviewOverlay(
-    style: NowPlayingStyle,
-    isApplied: Boolean,
-    sourcePlaybackState: PlaybackUiState,
-    sourceProgressFlow: StateFlow<PlaybackProgress>,
-    initialIsFavorite: Boolean,
-    dynamicPalette: DynamicArtworkPalette?,
-    audiobookSpeed: Float,
-    replayGainEnabled: Boolean,
-    settingsAccent: Color,
-    haptics: LumaHapticsController,
-    onBack: () -> Unit,
-    onApply: () -> Unit
-) {
-    BackHandler(onBack = onBack)
-
-    val palette = LocalLumaPalette.current
-    val sourceProgress by sourceProgressFlow.collectAsState()
-    val hasActiveTrack = sourcePlaybackState.currentMediaId != null && sourcePlaybackState.currentTitle.isNotBlank()
-
-    // Interactive local preview state so users can test Play/Pause/Seek/Shuffle/Favorite
-    // without touching or interrupting real Media3 playback.
-    var previewPlaying by remember(style, sourcePlaybackState.currentMediaId) {
-        mutableStateOf(if (hasActiveTrack) sourcePlaybackState.isPlaying else true)
-    }
-    var previewShuffle by remember(style) {
-        mutableStateOf(sourcePlaybackState.shuffleEnabled)
-    }
-    var previewRepeat by remember(style) {
-        mutableStateOf(sourcePlaybackState.repeatMode)
-    }
-    var previewVolume by remember(style) {
-        mutableFloatStateOf(if (hasActiveTrack) sourcePlaybackState.volume else 0.85f)
-    }
-    var previewFavorite by remember(style) {
-        mutableStateOf(initialIsFavorite)
-    }
-
-    val previewDurationMs = remember(hasActiveTrack, sourcePlaybackState.durationMs, sourceProgress.durationMs) {
-        if (hasActiveTrack) {
-            sourceProgress.durationMs.takeIf { it > 0L } ?: sourcePlaybackState.durationMs.takeIf { it > 0L } ?: 202_000L
-        } else {
-            202_000L
-        }
-    }
-    val initialPreviewPosMs = remember(hasActiveTrack, sourceProgress.positionMs, previewDurationMs) {
-        if (hasActiveTrack) sourceProgress.positionMs.coerceIn(0L, previewDurationMs) else 79_000L
-    }
-    val previewProgressFlow = remember(style, sourcePlaybackState.currentMediaId) {
-        MutableStateFlow(PlaybackProgress(positionMs = initialPreviewPosMs, durationMs = previewDurationMs))
-    }
-
-    val previewPlaybackState = remember(
-        hasActiveTrack,
-        sourcePlaybackState,
-        previewPlaying,
-        previewShuffle,
-        previewRepeat,
-        previewVolume,
-        previewDurationMs
-    ) {
-        if (hasActiveTrack) {
-            sourcePlaybackState.copy(
-                isPlaying = previewPlaying,
-                shuffleEnabled = previewShuffle,
-                repeatMode = previewRepeat,
-                volume = previewVolume,
-                durationMs = previewDurationMs
-            )
-        } else {
-            PlaybackUiState(
-                currentMediaId = -1L,
-                currentTitle = "La Locura Está en Mí",
-                currentSubtitle = "Santaflow, Porta, Eneyser",
-                isPlaying = previewPlaying,
-                shuffleEnabled = previewShuffle,
-                repeatMode = previewRepeat,
-                volume = previewVolume,
-                durationMs = previewDurationMs
-            )
-        }
-    }
-
-    val fallbackDynamic = remember(palette) { defaultDynamicPaletteFor(palette) }
-    val activeDynamic = dynamicPalette?.takeIf { it.hasArtwork && hasActiveTrack } ?: fallbackDynamic
-
-    val previewCallbacks = remember(previewDurationMs, previewProgressFlow) {
-        NowPlayingRenderCallbacks(
-            onTogglePlayPause = { previewPlaying = !previewPlaying },
-            onNext = {},
-            onPrevious = {},
-            onSeekTo = { target ->
-                val clamped = target.coerceIn(0L, previewDurationMs)
-                previewProgressFlow.value = PlaybackProgress(clamped, previewDurationMs)
-            },
-            onVolumeChange = { v -> previewVolume = v.coerceIn(0f, 1f) },
-            onToggleShuffle = { previewShuffle = !previewShuffle },
-            onCycleRepeat = {
-                previewRepeat = when (previewRepeat) {
-                    RepeatMode.OFF -> RepeatMode.ALL
-                    RepeatMode.ALL -> RepeatMode.ONE
-                    RepeatMode.ONE -> RepeatMode.OFF
-                }
-            },
-            onToggleFavorite = { previewFavorite = !previewFavorite },
-            onOpenQueue = {},
-            onOpenEqualizer = {},
-            onOpenTimer = {},
-            onShare = {},
-            onSeekBy = { delta ->
-                val cur = previewProgressFlow.value.positionMs
-                val next = (cur + delta).coerceIn(0L, previewDurationMs)
-                previewProgressFlow.value = PlaybackProgress(next, previewDurationMs)
-            },
-            onOpenBookmarks = {}
-        )
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-        ) {
-            // Top preview navigation bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = {
-                    haptics.tick()
-                    onBack()
-                }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Volver a los diseños",
-                        tint = palette.textPrimary
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = style.title,
-                        color = palette.textPrimary,
-                        fontSize = 16.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Previsualización en vivo · ${style.badge}",
-                        color = palette.textSecondary,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Live scaled-to-fit showcase frame displaying the real Now Playing layout
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 460.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    palette.backgroundTop.copy(alpha = 0.94f),
-                                    palette.backgroundMid.copy(alpha = 0.96f),
-                                    palette.backgroundBottom.copy(alpha = 0.98f)
-                                )
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
-                ) {
-                    NowPlayingStyleStage(
-                        style = style,
-                        playbackState = previewPlaybackState,
-                        progressFlow = previewProgressFlow,
-                        isFavorite = previewFavorite,
-                        activeDynamic = activeDynamic,
-                        dynPrimary = activeDynamic.primary,
-                        dynSecondary = activeDynamic.secondary,
-                        dynAccent = activeDynamic.accent,
-                        dynContrast = activeDynamic.contrast,
-                        dynTitleTint = palette.textPrimary,
-                        audiobookSpeed = audiobookSpeed,
-                        replayGainEnabled = replayGainEnabled,
-                        swipeDirection = 1,
-                        callbacks = previewCallbacks,
-                        topBarContent = { immersiveOverlay ->
-                            PreviewNowPlayingHeaderBar(
-                                immersiveOverlay = immersiveOverlay,
-                                indicatorColor = activeDynamic.secondary
-                            )
-                        }
-                    )
-                }
-            }
-
-            // Bottom floating Liquid Glass action strip
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 520.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0E1B24).copy(alpha = 0.84f))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                        .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .clickable {
-                                haptics.tick()
-                                onBack()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Volver",
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1.3f)
-                            .heightIn(min = 44.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isApplied) Color.White.copy(alpha = 0.14f)
-                                else settingsAccent
-                            )
-                            .clickable(enabled = !isApplied) { onApply() }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        if (isApplied) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = settingsAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = if (isApplied) "Diseño aplicado" else "Aplicar diseño",
-                            color = if (isApplied) Color.White else Color(0xFF06131B),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
         }
     }
 }
