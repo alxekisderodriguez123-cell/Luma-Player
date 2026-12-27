@@ -68,8 +68,8 @@ fun SplashScreen(onFinished: () -> Unit) {
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    Color(0x44E7B668),
-                                    Color(0x2867D8BC),
+                                    Color(0x44F5D38A),
+                                    Color(0x284EC2F6),
                                     Color.Transparent
                                 )
                             )

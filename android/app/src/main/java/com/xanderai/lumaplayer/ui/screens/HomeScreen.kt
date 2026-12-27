@@ -282,7 +282,7 @@ fun HomeScreen(
         return
     }
 
-    val homeAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val homeAccent = if (palette.isDark) Color(0xFF4EC2F6) else palette.accentPrimary
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(

@@ -21,10 +21,13 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
@@ -57,7 +60,10 @@ import com.xanderai.lumaplayer.data.model.PresetBackgroundCategory
 import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
+import com.xanderai.lumaplayer.ui.components.LiquidGlassSlider
+import com.xanderai.lumaplayer.ui.components.LiquidGlassSliderOrientation
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.io.File
 
@@ -112,25 +118,40 @@ internal fun SettingsThemeAndGlassSection(
             onSetLiquidGlassMode = onSetLiquidGlassMode
         )
 
-        SettingsSliderRow(
-            label = "Opacidad de tarjetas cristal",
-            valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
-            value = settings.cardTransparency,
-            valueRange = 0.15f..1f,
-            onValueChange = onSetCardTransparency
-        )
-
-        SettingsSliderRow(
-            label = "Desenfoque del cristal",
-            valueLabel = if (settings.liquidGlassMode == LiquidGlassMode.FULL || settings.liquidGlassMode == LiquidGlassMode.BALANCED) {
-                "${(settings.glassBlurLevel * 100).toInt()}%"
-            } else {
-                "Inactivo"
-            },
-            value = settings.glassBlurLevel,
-            valueRange = 0f..1f,
-            onValueChange = onSetGlassBlurLevel
-        )
+        val blurActive = settings.liquidGlassMode == LiquidGlassMode.FULL ||
+            settings.liquidGlassMode == LiquidGlassMode.BALANCED
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            LiquidGlassSlider(
+                value = settings.cardTransparency,
+                valueRange = 0.15f..1f,
+                onValueChange = onSetCardTransparency,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Opacidad cristal",
+                valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
+                icon = Icons.Rounded.Layers,
+                verticalTrackHeight = 148.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LiquidGlassSlider(
+                value = settings.glassBlurLevel,
+                valueRange = 0f..1f,
+                onValueChange = onSetGlassBlurLevel,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Desenfoque cristal",
+                valueLabel = if (blurActive) "${(settings.glassBlurLevel * 100).toInt()}%" else "Inactivo",
+                icon = Icons.Rounded.BlurOn,
+                enabled = blurActive,
+                useRgbAccent = blurActive,
+                verticalTrackHeight = 148.dp,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         SettingsAccentColorsBlock(
             selectedPreset = settings.accentPreset,
@@ -287,7 +308,10 @@ private fun SettingsThemeSelectorRow(
         val activeBorderBrush = remember(palette.isDark, palette.accentPrimary, palette.accentSecondary) {
             if (palette.isDark) {
                 Brush.horizontalGradient(
-                    listOf(Color(0xFF67D8BC).copy(alpha = 0.90f), Color(0xFFEBD2A0).copy(alpha = 0.85f))
+                    listOf(
+                        AureoPalette.Cyan.copy(alpha = 0.92f),
+                        AureoPalette.GoldLight.copy(alpha = 0.90f)
+                    )
                 )
             } else {
                 Brush.horizontalGradient(
@@ -312,7 +336,7 @@ private fun SettingsThemeSelectorRow(
                         .clip(CircleShape)
                         .background(
                             if (selected) {
-                                if (palette.isDark) Color(0xFF17313C).copy(alpha = 0.88f)
+                                if (palette.isDark) AureoPalette.ActivePillDark.copy(alpha = 0.92f)
                                 else palette.accentPrimary.copy(alpha = 0.14f)
                             } else Color.Transparent
                         )
@@ -714,34 +738,53 @@ private fun SettingsBackgroundSlidersBlock(
     onSetBackgroundBrightness: (Float) -> Unit
 ) {
     val palette = LocalLumaPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Ajustes del fondo",
             color = palette.textPrimary,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold
         )
-        SettingsSliderRow(
-            label = "Desenfoque del fondo",
-            valueLabel = "${(backgroundBlur * 100).toInt()}%",
-            value = backgroundBlur,
-            valueRange = 0f..1f,
-            onValueChange = onSetBackgroundBlur
-        )
-        SettingsSliderRow(
-            label = "Oscurecimiento",
-            valueLabel = "${(backgroundDim * 100).toInt()}%",
-            value = backgroundDim,
-            valueRange = 0.05f..0.85f,
-            onValueChange = onSetBackgroundDim
-        )
-        SettingsSliderRow(
-            label = "Brillo del fondo",
-            valueLabel = "${(backgroundBrightness * 100).toInt()}%",
-            value = backgroundBrightness,
-            valueRange = 0.45f..1.3f,
-            onValueChange = onSetBackgroundBrightness
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            LiquidGlassSlider(
+                value = backgroundBlur,
+                valueRange = 0f..1f,
+                onValueChange = onSetBackgroundBlur,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Desenfoque",
+                valueLabel = "${(backgroundBlur * 100).toInt()}%",
+                icon = Icons.Rounded.BlurOn,
+                verticalTrackHeight = 154.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LiquidGlassSlider(
+                value = backgroundDim,
+                valueRange = 0.05f..0.85f,
+                onValueChange = onSetBackgroundDim,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Oscurecimiento",
+                valueLabel = "${(backgroundDim * 100).toInt()}%",
+                icon = Icons.Rounded.Contrast,
+                verticalTrackHeight = 154.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LiquidGlassSlider(
+                value = backgroundBrightness,
+                valueRange = 0.45f..1.3f,
+                onValueChange = onSetBackgroundBrightness,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Brillo",
+                valueLabel = "${(backgroundBrightness * 100).toInt()}%",
+                icon = Icons.Rounded.BrightnessHigh,
+                useRgbAccent = true,
+                verticalTrackHeight = 154.dp,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
@@ -786,7 +829,7 @@ private fun SettingsLiquidGlassQualityBlock(
                         .clip(CircleShape)
                         .background(
                             if (selected) {
-                                if (palette.isDark) Color(0xFF173A3B).copy(alpha = 0.90f)
+                                if (palette.isDark) AureoPalette.ActivePillDark.copy(alpha = 0.92f)
                                 else palette.accentPrimary.copy(alpha = 0.14f)
                             } else Color.Transparent
                         )

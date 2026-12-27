@@ -298,7 +298,7 @@ fun SettingsScreen(
         if (uri != null) onPickCustomBackground(uri)
     }
 
-    val settingsAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val settingsAccent = if (palette.isDark) Color(0xFF4EC2F6) else palette.accentPrimary
     val subtleDividerColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassSubtleBorder.copy(alpha = 0.55f)
     val pillContainerBg = if (palette.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.54f)
     val pillContainerBorder = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder

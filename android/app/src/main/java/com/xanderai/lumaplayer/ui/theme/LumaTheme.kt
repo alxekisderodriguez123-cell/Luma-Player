@@ -24,6 +24,32 @@ import com.xanderai.lumaplayer.data.model.MotionIntensity
 import com.xanderai.lumaplayer.data.model.ThemeMode
 import com.xanderai.lumaplayer.data.preferences.AppSettings
 
+/**
+ * Canonical Aureo visual identity palette:
+ * - Black & graphite surfaces
+ * - Gold brand accents
+ * - White & silver typography/specular highlights
+ * - Blue & cyan active states
+ * - Restrained Google-inspired RGB stops for multicolor gradients (green never dominates solo)
+ */
+object AureoPalette {
+    val Obsidian = Color(0xFF06080D)
+    val Graphite = Color(0xFF0C1018)
+    val GraphiteSurface = Color(0xFF141923)
+    val GraphiteElevated = Color(0xFF1A202D)
+    val GoldLight = Color(0xFFF5D38A)
+    val GoldRich = Color(0xFFD99838)
+    val GoldSoft = Color(0xFFE0C285)
+    val Silver = Color(0xFFE2E8F0)
+    val Cyan = Color(0xFF4EC2F6)
+    val CyanDeep = Color(0xFF38A8E8)
+    val ActivePillDark = Color(0xFF142438)
+    val GoogleBlue = Color(0xFF4285F4)
+    val GoogleRed = Color(0xFFEA4335)
+    val GoogleYellow = Color(0xFFFBBC05)
+    val GoogleGreen = Color(0xFF34A853)
+}
+
 @Immutable
 data class LumaGlassPalette(
     val isDark: Boolean,
@@ -192,27 +218,27 @@ fun buildLumaPalette(
             glassBlurLevel = glassBlurLevel,
             animationsEnabled = animationsEnabled,
             lightingEffectsEnabled = lightingEffectsEnabled,
-            backgroundTop = Color(0xFF07131C),
-            backgroundMid = Color(0xFF0C1E28),
-            backgroundBottom = Color(0xFF050D13),
-            glassSurface = Color(0xFF152933).copy(alpha = baseAlpha),
-            glassSurfaceStrong = Color(0xFF1A323D).copy(alpha = strongAlpha),
-            glassHighlightBorder = Color(0x4ADFF5F2),
+            backgroundTop = Color(0xFF06080D),
+            backgroundMid = Color(0xFF0B0F17),
+            backgroundBottom = Color(0xFF04060A),
+            glassSurface = Color(0xFF141923).copy(alpha = baseAlpha),
+            glassSurfaceStrong = Color(0xFF1A202D).copy(alpha = strongAlpha),
+            glassHighlightBorder = Color(0x4AEBF2FA),
             glassSubtleBorder = Color(0x22FFFFFF),
-            textPrimary = Color(0xFFF3F8F8),
-            textSecondary = Color(0xFFB7CCD1),
-            textMuted = Color(0xFF819BA2),
+            textPrimary = Color(0xFFF6F8FC),
+            textSecondary = Color(0xFFC1CBD8),
+            textMuted = Color(0xFF8390A3),
             accentPrimary = accentPrimary,
             accentSecondary = accentSecondary,
-            accentGlow = accentPrimary.copy(alpha = 0.32f),
-            orbOne = Color(0xFF1E5B5E).copy(alpha = 0.24f),
-            orbTwo = Color(0xFF4A3D28).copy(alpha = 0.18f),
-            navSurface = Color(0xFF09161E).copy(alpha = (0.64f + opacityScale * 0.22f).coerceIn(0.60f, 0.90f)),
+            accentGlow = accentPrimary.copy(alpha = 0.30f),
+            orbOne = Color(0xFF1B4B7A).copy(alpha = 0.24f),
+            orbTwo = Color(0xFF6B4C20).copy(alpha = 0.18f),
+            navSurface = Color(0xFF070A10).copy(alpha = (0.68f + opacityScale * 0.20f).coerceIn(0.64f, 0.92f)),
             danger = Color(0xFFFF6B8A)
         )
     } else {
-        val baseAlpha = (0.44f + opacityScale * 0.40f).coerceIn(0.42f, 0.90f)
-        val strongAlpha = (0.60f + opacityScale * 0.30f).coerceIn(0.58f, 0.94f)
+        val baseAlpha = (0.48f + opacityScale * 0.38f).coerceIn(0.46f, 0.92f)
+        val strongAlpha = (0.64f + opacityScale * 0.28f).coerceIn(0.62f, 0.95f)
         LumaGlassPalette(
             isDark = false,
             hasCustomBackground = hasCustomBackground,
@@ -220,22 +246,22 @@ fun buildLumaPalette(
             glassBlurLevel = glassBlurLevel,
             animationsEnabled = animationsEnabled,
             lightingEffectsEnabled = lightingEffectsEnabled,
-            backgroundTop = Color(0xFFEAF2FF),
-            backgroundMid = Color(0xFFF4F8FF),
-            backgroundBottom = Color(0xFFDCE9FC),
+            backgroundTop = Color(0xFFF2F5FA),
+            backgroundMid = Color(0xFFF8FAFD),
+            backgroundBottom = Color(0xFFE6ECF5),
             glassSurface = Color.White.copy(alpha = baseAlpha),
             glassSurfaceStrong = Color.White.copy(alpha = strongAlpha),
             glassHighlightBorder = Color(0xFFFFFFFF),
-            glassSubtleBorder = Color(0x364D70A6),
-            textPrimary = Color(0xFF0B1730),
-            textSecondary = Color(0xFF334768),
-            textMuted = Color(0xFF5D7294),
+            glassSubtleBorder = Color(0x3664748B),
+            textPrimary = Color(0xFF0B1220),
+            textSecondary = Color(0xFF344054),
+            textMuted = Color(0xFF667085),
             accentPrimary = accentPrimary,
             accentSecondary = accentSecondary,
-            accentGlow = accentPrimary.copy(alpha = 0.26f),
-            orbOne = accentPrimary.copy(alpha = 0.22f),
-            orbTwo = Color(0xFF7FA8FF).copy(alpha = 0.24f),
-            navSurface = Color(0xFFF5F9FF).copy(alpha = (0.62f + opacityScale * 0.22f).coerceIn(0.60f, 0.90f)),
+            accentGlow = accentPrimary.copy(alpha = 0.24f),
+            orbOne = accentPrimary.copy(alpha = 0.18f),
+            orbTwo = AureoPalette.GoldLight.copy(alpha = 0.22f),
+            navSurface = Color(0xFFF7F9FC).copy(alpha = (0.66f + opacityScale * 0.20f).coerceIn(0.64f, 0.92f)),
             danger = Color(0xFFE11D48)
         )
     }

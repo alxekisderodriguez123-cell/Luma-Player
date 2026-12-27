@@ -46,12 +46,19 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
@@ -142,6 +149,7 @@ import com.xanderai.lumaplayer.data.model.LiquidGlassMode
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
 import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.PresetBackgrounds
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaBackdropLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaContentLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
@@ -1805,7 +1813,7 @@ fun MiniPlayerBar(
                     if (playbackState.isPlaying) {
                         MiniEqualizerIndicator(
                             isPlaying = true,
-                            accentColor = Color(0xFF67D8BC),
+                            accentColor = AureoPalette.Cyan,
                             modifier = Modifier.padding(end = 10.dp)
                         )
                     }
@@ -1814,10 +1822,11 @@ fun MiniPlayerBar(
                         if (playbackState.isPlaying) {
                             Brush.sweepGradient(
                                 listOf(
-                                    Color(0xFF67D8BC).copy(alpha = 0.82f),
-                                    Color(0xFFEBD2A0).copy(alpha = 0.78f),
-                                    Color(0xFFFFFFFF).copy(alpha = 0.55f),
-                                    Color(0xFF67D8BC).copy(alpha = 0.82f)
+                                    AureoPalette.GoogleBlue.copy(alpha = 0.84f),
+                                    AureoPalette.Cyan.copy(alpha = 0.84f),
+                                    AureoPalette.GoldLight.copy(alpha = 0.86f),
+                                    AureoPalette.GoogleRed.copy(alpha = 0.56f),
+                                    AureoPalette.GoogleBlue.copy(alpha = 0.84f)
                                 )
                             )
                         } else {
@@ -1891,8 +1900,8 @@ fun MiniPlayerBar(
                 MiniPlayerProgressTrack(
                     progressFlow = progressFlow,
                     fallbackDurationMs = playbackState.durationMs,
-                    accentStart = dynamicPalette?.takeIf { it.hasArtwork }?.secondary ?: Color(0xFF67D8BC),
-                    accentEnd = dynamicPalette?.takeIf { it.hasArtwork }?.primary ?: Color(0xFFEBD2A0)
+                    accentStart = dynamicPalette?.takeIf { it.hasArtwork }?.secondary ?: AureoPalette.Cyan,
+                    accentEnd = dynamicPalette?.takeIf { it.hasArtwork }?.primary ?: AureoPalette.GoldLight
                 )
             }
         }
@@ -1903,8 +1912,8 @@ fun MiniPlayerBar(
 private fun MiniPlayerProgressTrack(
     progressFlow: StateFlow<PlaybackProgress>,
     fallbackDurationMs: Long,
-    accentStart: Color = Color(0xFF67D8BC),
-    accentEnd: Color = Color(0xFFEBD2A0)
+    accentStart: Color = AureoPalette.Cyan,
+    accentEnd: Color = AureoPalette.GoldLight
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -1966,8 +1975,8 @@ fun LiquidGlassBottomNav(
     val density = LocalDensity.current
     val tabs = BottomNavTab.entries
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-    val activeTint = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
-    val inactiveTint = if (palette.isDark) Color(0xFF9FB4BA) else palette.textSecondary.copy(alpha = 0.85f)
+    val activeTint = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
+    val inactiveTint = if (palette.isDark) Color(0xFF9EAAB8) else palette.textSecondary.copy(alpha = 0.85f)
 
     val glassMode = effects.effectiveGlassMode
     val isOff = glassMode == LiquidGlassMode.OFF
@@ -2003,24 +2012,24 @@ fun LiquidGlassBottomNav(
 
     val dockVeilBrush = remember(palette.isDark, glassMode, canRealBlur) {
         if (isOff) {
-            val solid = if (palette.isDark) Color(0xFF0A1820) else Color(0xFFF3F8FA)
+            val solid = if (palette.isDark) AureoPalette.Obsidian else Color(0xFFF5F7FB)
             Brush.verticalGradient(listOf(solid, solid))
         } else if (palette.isDark) {
-            val topA = if (canRealBlur) (if (isFull) 0.56f else 0.66f) else 0.84f
-            val botA = if (canRealBlur) (if (isFull) 0.70f else 0.78f) else 0.92f
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF0D202A).copy(alpha = topA),
-                    Color(0xFF07131B).copy(alpha = botA)
-                )
-            )
-        } else {
-            val topA = if (canRealBlur) (if (isFull) 0.64f else 0.74f) else 0.88f
+            val topA = if (canRealBlur) (if (isFull) 0.56f else 0.66f) else 0.86f
             val botA = if (canRealBlur) (if (isFull) 0.76f else 0.84f) else 0.94f
             Brush.verticalGradient(
                 colors = listOf(
+                    Color(0xFF10151F).copy(alpha = topA),
+                    Color(0xFF06090F).copy(alpha = botA)
+                )
+            )
+        } else {
+            val topA = if (canRealBlur) (if (isFull) 0.66f else 0.76f) else 0.90f
+            val botA = if (canRealBlur) (if (isFull) 0.82f else 0.88f) else 0.96f
+            Brush.verticalGradient(
+                colors = listOf(
                     Color.White.copy(alpha = topA),
-                    Color(0xFFEAF3F6).copy(alpha = botA)
+                    Color(0xFFEAF0F7).copy(alpha = botA)
                 )
             )
         }
@@ -2068,23 +2077,25 @@ fun LiquidGlassBottomNav(
             }
         }
 
-        // Translucent dark teal-slate frosted veil + crisp top specular hairline
+        // Translucent obsidian-graphite frosted veil extending seamlessly behind system nav bars
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(dockVeilBrush)
         )
+        // Subtle Aureo specular top hairline separating dock cleanly from scrolling content
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(0.8.dp)
+                .height(0.9.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.72f),
-                            Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.56f),
+                            AureoPalette.Cyan.copy(alpha = if (palette.isDark) 0.28f else 0.42f),
+                            Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.84f),
+                            AureoPalette.GoldLight.copy(alpha = if (palette.isDark) 0.36f else 0.48f),
                             Color.Transparent
                         )
                     )
@@ -2094,6 +2105,11 @@ fun LiquidGlassBottomNav(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                    )
+                )
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

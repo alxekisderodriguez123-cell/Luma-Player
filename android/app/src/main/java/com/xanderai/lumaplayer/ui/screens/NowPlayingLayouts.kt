@@ -136,11 +136,12 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 
-internal val AureoGoldLight = Color(0xFFF3CF88)
-internal val AureoGoldRich = Color(0xFFD5933C)
-internal val AureoGoldSoftText = Color(0xFFD8BA7E)
-internal val AureoMint = Color(0xFF67D8BC)
-internal val AureoCyan = Color(0xFF5FBAD0)
+internal val AureoGoldLight = Color(0xFFF5D38A)
+internal val AureoGoldRich = Color(0xFFD99838)
+internal val AureoGoldSoftText = Color(0xFFE0C285)
+// Mapped to crisp Aureo sky-cyan (replaces muted green while keeping symbol compatibility)
+internal val AureoMint = Color(0xFF4EC2F6)
+internal val AureoCyan = Color(0xFF38A8E8)
 
 internal data class NowPlayingRenderCallbacks(
     val onTogglePlayPause: () -> Unit,
@@ -748,14 +749,7 @@ private fun ClassicAureoLayout(
 
         ReplayGainTag(replayGainEnabled, playbackState.currentReplayGainDb, dynAccent)
 
-        NowPlayingVolumeRow(
-            volume = playbackState.volume,
-            activeStartColor = goldSecondary,
-            activeEndColor = goldPrimary,
-            onVolumeChange = callbacks.onVolumeChange
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         NowPlayingQuickActionsRow(
             playbackState = playbackState,
@@ -1305,14 +1299,7 @@ private fun VinylNeedleLayout(
 
         ReplayGainTag(replayGainEnabled, playbackState.currentReplayGainDb, dynAccent)
 
-        NowPlayingVolumeRow(
-            volume = playbackState.volume,
-            activeStartColor = goldSecondary,
-            activeEndColor = goldPrimary,
-            onVolumeChange = callbacks.onVolumeChange
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         NowPlayingQuickActionsRow(
             playbackState = playbackState,
@@ -1490,15 +1477,7 @@ private fun ImmersiveFullCoverLayout(
 
             ReplayGainTag(replayGainEnabled, playbackState.currentReplayGainDb, dynAccent)
 
-            NowPlayingVolumeRow(
-                volume = playbackState.volume,
-                activeStartColor = goldSecondary,
-                activeEndColor = goldPrimary,
-                forceDarkSurface = true,
-                onVolumeChange = callbacks.onVolumeChange
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             NowPlayingQuickActionsRow(
                 playbackState = playbackState,
@@ -1643,14 +1622,7 @@ private fun WaveSpectrumAureoLayout(
 
         ReplayGainTag(replayGainEnabled, playbackState.currentReplayGainDb, dynAccent)
 
-        NowPlayingVolumeRow(
-            volume = playbackState.volume,
-            activeStartColor = goldSecondary,
-            activeEndColor = goldPrimary,
-            onVolumeChange = callbacks.onVolumeChange
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         NowPlayingQuickActionsRow(
             playbackState = playbackState,
@@ -1815,14 +1787,7 @@ private fun FloatingGlassCardLayout(
 
         ReplayGainTag(replayGainEnabled, playbackState.currentReplayGainDb, dynAccent)
 
-        NowPlayingVolumeRow(
-            volume = playbackState.volume,
-            activeStartColor = goldSecondary,
-            activeEndColor = goldPrimary,
-            onVolumeChange = callbacks.onVolumeChange
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         NowPlayingQuickActionsRow(
             playbackState = playbackState,
@@ -1926,14 +1891,7 @@ private fun CircularAureoRingLayout(
 
         ReplayGainTag(replayGainEnabled, playbackState.currentReplayGainDb, dynAccent)
 
-        NowPlayingVolumeRow(
-            volume = playbackState.volume,
-            activeStartColor = goldSecondary,
-            activeEndColor = goldPrimary,
-            onVolumeChange = callbacks.onVolumeChange
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         NowPlayingQuickActionsRow(
             playbackState = playbackState,

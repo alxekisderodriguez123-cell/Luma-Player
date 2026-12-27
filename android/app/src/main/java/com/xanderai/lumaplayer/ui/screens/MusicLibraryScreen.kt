@@ -2544,7 +2544,7 @@ private fun LibraryControlChip(
 ) {
     val palette = LocalLumaPalette.current
     val chipAccent = if (palette.isDark && accentColor == palette.accentSecondary) {
-        Color(0xFF67D8BC)
+        Color(0xFF4EC2F6)
     } else {
         accentColor
     }
@@ -3002,7 +3002,7 @@ private fun TrackRow(
         label = "track_row_vpad"
     )
 
-    val rowAccent = if (palette.isDark) Color(0xFF67D8BC) else activeAccent
+    val rowAccent = if (palette.isDark) Color(0xFF4EC2F6) else activeAccent
     val elevateCard = isCurrentTrack || isTempHighlighted || isDragging || (selectionMode && isSelected)
 
     val rowContent: @Composable () -> Unit = {

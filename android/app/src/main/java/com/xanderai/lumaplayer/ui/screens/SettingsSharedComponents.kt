@@ -1,6 +1,5 @@
 package com.xanderai.lumaplayer.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,8 +20,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -36,10 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
+import com.xanderai.lumaplayer.ui.components.LiquidGlassSlider
+import com.xanderai.lumaplayer.ui.components.LiquidGlassSliderOrientation
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -140,7 +135,7 @@ internal fun SettingsSearchResultsCard(
     onSelectEntry: (SettingsSearchEntry) -> Unit
 ) {
     val palette = LocalLumaPalette.current
-    val searchOverlayAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val searchOverlayAccent = if (palette.isDark) AureoPalette.Cyan else palette.accentPrimary
     LiquidGlassCard(
         cornerRadius = 20.dp,
         strong = true,
@@ -257,84 +252,17 @@ internal fun SettingsSliderRow(
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit
 ) {
-    val palette = LocalLumaPalette.current
-    val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((clamped - valueRange.start) / span).coerceIn(0f, 1f)
-    val valueTint = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
-    val gradStart = if (palette.isDark) Color(0xFF4BB8B8) else palette.accentPrimary
-    val gradEnd = if (palette.isDark) Color(0xFFEBD2A0) else palette.accentSecondary
-    val trackBg = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(valueLabel, color = valueTint, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .padding(horizontal = 8.dp)
-            ) {
-                val trackH = 4.dp.toPx()
-                val cy = size.height / 2f
-                val trackTop = cy - trackH / 2f
-                val radius = CornerRadius(trackH / 2f, trackH / 2f)
-                drawRoundRect(
-                    color = trackBg,
-                    topLeft = Offset(0f, trackTop),
-                    size = Size(size.width, trackH),
-                    cornerRadius = radius
-                )
-                val fillW = (size.width * fraction).coerceAtLeast(0f)
-                if (fillW > 1f) {
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(gradStart, gradEnd),
-                            startX = 0f,
-                            endX = size.width
-                        ),
-                        topLeft = Offset(0f, trackTop),
-                        size = Size(fillW, trackH),
-                        cornerRadius = radius
-                    )
-                }
-                val thumbW = 6.dp.toPx()
-                val thumbH = 16.dp.toPx()
-                val thumbX = (size.width * fraction - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
-                drawRoundRect(
-                    color = if (palette.isDark) Color(0xFFF3E2B8) else Color.White,
-                    topLeft = Offset(thumbX, cy - thumbH / 2f),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
-                )
-            }
-            Slider(
-                value = clamped,
-                onValueChange = onValueChange,
-                valueRange = valueRange,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.Transparent,
-                    activeTrackColor = Color.Transparent,
-                    inactiveTrackColor = Color.Transparent,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
+    LiquidGlassSlider(
+        value = value,
+        valueRange = valueRange,
+        onValueChange = onValueChange,
+        orientation = LiquidGlassSliderOrientation.HORIZONTAL,
+        label = label,
+        valueLabel = valueLabel,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    )
 }
 
 @Composable
@@ -344,7 +272,7 @@ internal fun <T> SegmentedChoiceRow(
     onSelect: (T) -> Unit
 ) {
     val palette = LocalLumaPalette.current
-    val activeAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val activeAccent = if (palette.isDark) AureoPalette.Cyan else palette.accentPrimary
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -366,7 +294,7 @@ internal fun <T> SegmentedChoiceRow(
                     .clip(CircleShape)
                     .background(
                         if (isSelected) {
-                            if (palette.isDark) Color(0xFF173A3B).copy(alpha = 0.90f)
+                            if (palette.isDark) AureoPalette.ActivePillDark.copy(alpha = 0.92f)
                             else palette.accentPrimary
                         } else Color.Transparent
                     )
@@ -420,7 +348,7 @@ internal fun SettingsToggleRow(
     horizontalPadding: Dp = 0.dp
 ) {
     val palette = LocalLumaPalette.current
-    val toggleAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val toggleAccent = if (palette.isDark) AureoPalette.Cyan else palette.accentPrimary
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -446,7 +374,7 @@ internal fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = if (palette.isDark) Color(0xFF0A2424) else Color.White,
+                checkedThumbColor = if (palette.isDark) AureoPalette.Obsidian else Color.White,
                 checkedTrackColor = toggleAccent,
                 checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = if (palette.isDark) Color.White.copy(alpha = 0.72f) else palette.textMuted,
@@ -466,7 +394,7 @@ internal fun SettingsNavRow(
     horizontalPadding: Dp = 0.dp
 ) {
     val palette = LocalLumaPalette.current
-    val navAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentSecondary
+    val navAccent = if (palette.isDark) AureoPalette.GoldLight else palette.accentSecondary
     Row(
         modifier = Modifier
             .fillMaxWidth()

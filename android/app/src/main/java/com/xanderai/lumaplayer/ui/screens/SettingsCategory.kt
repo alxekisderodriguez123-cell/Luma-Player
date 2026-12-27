@@ -66,7 +66,7 @@ enum class SettingsCategory(
         title = "Personalización",
         description = "Temas, cristal, estilos de reproducción, 3D e Inicio",
         icon = Icons.Rounded.Brush,
-        accentHex = 0xFF67D8BC,
+        accentHex = 0xFF4EC2F6,
         glowRight = false
     ),
     BACKGROUNDS(
@@ -90,7 +90,7 @@ enum class SettingsCategory(
         title = "Biblioteca",
         description = "Escanear carpetas, duplicados, etiquetas y estadísticas",
         icon = Icons.Rounded.Folder,
-        accentHex = 0xFF67D8BC,
+        accentHex = 0xFF4EC2F6,
         glowRight = true
     ),
     PROFILES(
@@ -116,7 +116,7 @@ internal fun SettingsCategoryCard(
 ) {
     val palette = LocalLumaPalette.current
     val accent = if (palette.isDark) Color(category.accentHex) else {
-        if (category.accentHex == 0xFF67D8BC) palette.accentSecondary else palette.accentPrimary
+        if (category.accentHex == 0xFF4EC2F6) palette.accentSecondary else palette.accentPrimary
     }
     val shape = RoundedCornerShape(18.dp)
 
