@@ -311,19 +311,19 @@ internal fun NowPlayingGalleryDialog(
                     val availableHeight = maxHeight
                     val isCompactHeight = availableHeight < 420.dp
 
-                    val maxCardWidth = (availableWidth * 0.70f).coerceIn(190.dp, 336.dp)
+                    val maxCardWidth = (availableWidth * 0.64f).coerceIn(186.dp, 318.dp)
                     val cardHeight = (availableHeight - 16.dp).coerceAtLeast(280.dp)
-                    // Keep realistic smartphone proportion while letting neighboring cards peek on both sides
+                    // Keep realistic smartphone proportion while letting neighboring blades peek clearly on both sides
                     val phoneWidthFromHeight = (cardHeight.value * 0.54f).dp
-                    val cardWidth = minOf(maxCardWidth, phoneWidthFromHeight.coerceAtLeast(180.dp))
-                    val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
+                    val cardWidth = minOf(maxCardWidth, phoneWidthFromHeight.coerceAtLeast(178.dp))
+                    val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(28.dp)
 
                     val carouselBlock: @Composable (Modifier, Dp, Dp) -> Unit = { blockModifier, cW, cH ->
                         HorizontalPager(
                             state = pagerState,
                             userScrollEnabled = !interactiveMode,
                             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
-                            pageSpacing = 10.dp,
+                            pageSpacing = (-6).dp,
                             beyondViewportPageCount = 2,
                             key = { idx -> styles[idx].id },
                             modifier = blockModifier
@@ -336,17 +336,17 @@ internal fun NowPlayingGalleryDialog(
                             val allowMotion = effects.effectiveAnimations && !effects.reducedMotion
 
                             val cardScale = if (allowMotion) {
-                                lerpFloat(1f, 0.80f, clampedOffset)
+                                lerpFloat(1f, 0.77f, clampedOffset)
                             } else {
-                                if (page == currentIndex) 1f else 0.91f
+                                if (page == currentIndex) 1f else 0.88f
                             }
                             val cardAlpha = if (allowMotion) {
-                                lerpFloat(1f, 0.54f, clampedOffset)
+                                lerpFloat(1f, 0.58f, clampedOffset)
                             } else {
                                 if (page == currentIndex) 1f else 0.70f
                             }
                             val cardRotationY = if (allowMotion) {
-                                (signedOffset * -16f).coerceIn(-20f, 20f)
+                                (signedOffset * -24f).coerceIn(-28f, 28f)
                             } else {
                                 0f
                             }
@@ -375,14 +375,14 @@ internal fun NowPlayingGalleryDialog(
                                 settingsAccent = settingsAccent,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .zIndex(1f - absOffset * 0.35f)
+                                    .zIndex(2f - absOffset * 0.65f)
                                     .graphicsLayer {
-                                        cameraDistance = 14f * density
+                                        cameraDistance = 16f * density
                                         rotationY = cardRotationY
                                         scaleX = cardScale
                                         scaleY = cardScale
                                         translationX = if (allowMotion) {
-                                            signedOffset * -16.dp.toPx()
+                                            signedOffset * -24.dp.toPx()
                                         } else {
                                             0f
                                         }

@@ -902,12 +902,16 @@ internal fun SettingsLibraryToolsSection(
 @Composable
 internal fun SettingsGeneralSection(
     notificationsEnabled: Boolean,
+    musicalPromptsEnabled: Boolean,
+    weeklyRecapEnabled: Boolean,
     notificationsPermissionGranted: Boolean,
     highlightedTargetKey: String?,
     requesterFor: (String) -> BringIntoViewRequester,
     sectionAccent: Color,
     haptics: LumaHapticsController,
     onSetNotifications: (Boolean) -> Unit,
+    onSetMusicalPrompts: (Boolean) -> Unit,
+    onSetWeeklyRecap: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAboutDialog: () -> Unit
 ) {
@@ -929,6 +933,20 @@ internal fun SettingsGeneralSection(
             subtitle = "Controles multimedia y avisos cuando se añaden nuevas canciones o vídeos",
             checked = notificationsEnabled,
             onCheckedChange = onSetNotifications
+        )
+        SettingsToggleRow(
+            icon = Icons.Rounded.Notifications,
+            title = "Sugerencias musicales locales",
+            subtitle = "Recordatorios ocasionales para volver a escuchar tu biblioteca (máx. 1 cada 48h)",
+            checked = musicalPromptsEnabled,
+            onCheckedChange = onSetMusicalPrompts
+        )
+        SettingsToggleRow(
+            icon = Icons.Rounded.Notifications,
+            title = "Resumen semanal local",
+            subtitle = "Canciones y artistas más escuchados según tu actividad real en el dispositivo",
+            checked = weeklyRecapEnabled,
+            onCheckedChange = onSetWeeklyRecap
         )
         if (!notificationsPermissionGranted) {
             Row(

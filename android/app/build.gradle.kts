@@ -172,6 +172,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
+    // Pure-Java LAME MP3 Encoder (LGPL v2.1) for offline MP4 -> MP3 conversion
+    implementation("de.sciss:jump3r:1.0.5")
+
     // Debug Tooling
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

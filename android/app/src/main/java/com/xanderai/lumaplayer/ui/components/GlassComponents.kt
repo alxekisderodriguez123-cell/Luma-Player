@@ -63,6 +63,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -1207,9 +1208,10 @@ private object LiquidGlassShaderSupport {
 
             // Center line just inside the rounded boundary so it stays razor crisp after shape clipping
             float lineDist = abs(dist + uLineWidth * 0.58);
-            float core = smoothstep(uLineWidth * 0.92, uLineWidth * 0.12, lineDist);
+            // Fixed smoothstep ordering (edge0 < edge1 guaranteed by AGSL/GLSL spec)
+            float core = 1.0 - smoothstep(uLineWidth * 0.12, uLineWidth * 0.92, lineDist);
             float tightHalo = exp(-lineDist / max(uHaloWidth * 0.42, 1.8)) * 0.34;
-            float hardCut = smoothstep(max(uHaloWidth * 1.45, uLineWidth * 4.2), max(uHaloWidth * 0.35, uLineWidth * 1.6), lineDist);
+            float hardCut = 1.0 - smoothstep(max(uHaloWidth * 0.35, uLineWidth * 1.6), max(uHaloWidth * 1.45, uLineWidth * 4.2), lineDist);
             float alpha = clamp((core * 0.95 + tightHalo * hardCut) * uIntensity, 0.0, 0.98);
             if (alpha <= 0.002) {
                 return half4(half(0.0));
@@ -1260,13 +1262,17 @@ private object LiquidGlassShaderSupport {
             float r = clamp(uRadius, 1.0, min(halfSize.x, halfSize.y));
             float dist = sdRoundBox(p, halfSize, r);
 
-            // Curved meniscus band along the rounded perimeter (proportional to surface height/width)
-            float rimWidth = clamp(min(halfSize.x, halfSize.y) * 0.62, 16.0, 58.0);
+            // Full-surface optical refraction (center dome + progressive cushion + curved bezel meniscus)
+            float2 normP = p / max(halfSize, float2(1.0));
+            float radialLen = length(normP);
+            float radial2 = clamp(dot(normP, normP), 0.0, 2.0);
+            float edgeProx = clamp(1.0 - abs(dist) / max(min(halfSize.x, halfSize.y), 1.0), 0.0, 1.0);
+
+            // Smooth curved meniscus band extending further inward so transition from center to bezel is continuous
+            float rimWidth = clamp(min(halfSize.x, halfSize.y) * 0.78, 18.0, 76.0);
             float rimT = clamp(smoothstep(-rimWidth, 0.0, dist), 0.0, 1.0);
-            // Steep cubic-hermite meniscus profile bends straight lines sharply right along the glass edge
             float lensCurve = rimT * rimT * (3.0 - 2.0 * rimT);
-            float steepLip = pow(rimT, 3.2);
-            float domeT = clamp(1.0 - length(p / max(halfSize, float2(1.0))), 0.0, 1.0);
+            float steepLip = pow(rimT, 3.0);
 
             // Analytic SDF gradient gives smooth outward surface normal around straight & curved edges
             float eps = 1.5;
@@ -1276,16 +1282,23 @@ private object LiquidGlassShaderSupport {
             float gLen = length(grad);
             float2 normal = gLen > 0.001 ? (grad / gLen) : float2(0.0);
 
-            // Independent optical displacement:
-            // Pulls background inward from the bezel so straight lines visibly curve along the glass rim,
-            // with gentle convex magnification across the glass dome.
-            float2 rimDisp = normal * ((lensCurve * 0.68 + steepLip * 0.82) * uRefraction);
-            float2 domeDisp = (p / max(halfSize, float2(1.0))) * (domeT * uRefraction * 0.16);
-            float2 totalDisp = rimDisp + domeDisp;
+            // Continuous full-surface lens displacement:
+            // 1) Central convex dome bends backdrop subtly across the ENTIRE interior (no flat dead zone)
+            // 2) Progressive cushion wave blends interior curvature seamlessly into the outer meniscus
+            // 3) Steep bezel meniscus visibly compresses straight lines around rounded edges
+            float domeProfile = (0.32 + 0.68 * smoothstep(0.0, 1.15, radialLen));
+            float2 fullSurfaceDisp = normP * (domeProfile * (0.28 + 0.22 * radial2) * uRefraction * 0.42);
+            float2 subtleWave = float2(
+                sin(normP.y * 2.2) * (1.0 - 0.35 * rimT),
+                cos(normP.x * 2.2) * (1.0 - 0.35 * rimT)
+            ) * (uRefraction * 0.065);
+            float2 rimDisp = normal * ((lensCurve * 0.62 + steepLip * 0.88) * uRefraction);
+            float2 totalDisp = fullSurfaceDisp + subtleWave + rimDisp;
 
-            // Subtle chromatic prism dispersion strictly inside the curved bezel meniscus (0 when uRefraction == 0)
-            float chromaMag = clamp(uRefraction * 0.16, 0.0, 3.4) * (lensCurve * 0.55 + steepLip * 0.65);
-            float2 chromaShift = normal * chromaMag;
+            // Subtle physical chromatic dispersion: faint on dome curvature, clearer along meniscus bezel (0 when uRefraction == 0)
+            float chromaMag = clamp(uRefraction * 0.17, 0.0, 3.6) * (0.14 + 0.48 * lensCurve + 0.62 * steepLip);
+            float2 chromaDir = gLen > 0.001 ? mix(normP / max(radialLen, 0.001), normal, 0.72) : normP;
+            float2 chromaShift = chromaDir * chromaMag;
 
             float2 maxCoord = max(uSize - float2(0.5), float2(0.5));
             float2 posR = clamp(fragCoord - totalDisp - chromaShift, float2(0.5), maxCoord);
@@ -1299,17 +1312,16 @@ private object LiquidGlassShaderSupport {
             half3 rgb = half3(cR.r, cG.g, cB.b);
 
             // Independent Fresnel edge sheen (warm silver-gold optical glass)
-            float fresnel = pow(max(rimT, 0.0), 2.5) * 0.18 * uLighting;
-            // Fixed smoothstep bounds (edge0 < edge1 guaranteed) for crisp inner bevel highlight
-            float innerBevel = smoothstep(-max(rimWidth * 0.28, 3.0), -1.0, dist) * (1.0 - smoothstep(-0.5, 0.5, dist));
-            float3 bevelGlow = mix(float3(1.0), uWarmTint, 0.36) * (innerBevel * 0.14 * uLighting);
+            float fresnel = pow(max(rimT, 0.0), 2.3) * 0.19 * uLighting;
+            float innerBevel = smoothstep(-max(rimWidth * 0.24, 3.0), -1.0, dist) * (1.0 - smoothstep(-0.5, 0.5, dist));
+            float3 bevelGlow = mix(float3(1.0), uWarmTint, 0.38) * (innerBevel * 0.15 * uLighting);
 
-            // Independent diagonal specular reflection sweep + overhead meniscus caustic
+            // Subtle full-surface caustic sheen + diagonal specular reflection sweep
             float2 uv = fragCoord / max(uSize, float2(1.0));
             float diag = (uv.x * 0.62 + uv.y * 0.56) - uSpecularShift;
-            float specBand = exp(-diag * diag * 15.0) * (0.048 + 0.088 * rimT) * uReflection;
-            float topCaustic = exp(-max(uv.y, 0.0) * 7.2) * 0.095 * (0.38 + 0.62 * rimT) * uReflection;
-            float bottomRimBounce = exp(-max(1.0 - uv.y, 0.0) * 9.0) * 0.045 * rimT * uLighting;
+            float specBand = exp(-diag * diag * 13.5) * (0.056 + 0.088 * rimT + 0.025 * edgeProx) * uReflection;
+            float topCaustic = exp(-max(uv.y, 0.0) * 6.8) * 0.10 * (0.42 + 0.58 * rimT) * uReflection;
+            float bottomRimBounce = exp(-max(1.0 - uv.y, 0.0) * 8.6) * 0.05 * rimT * uLighting;
 
             rgb += half3(half(fresnel + specBand + topCaustic + bottomRimBounce));
             rgb += half3(half(bevelGlow.r), half(bevelGlow.g), half(bevelGlow.b));
@@ -1369,8 +1381,8 @@ private object LiquidGlassShaderSupport {
         if (!wantBlur && !useOpticalShader) return null
 
         val qBlur = if (wantBlur) blurPx.toInt().coerceAtLeast(1) else 0
-        val qW = if (useOpticalShader) ((widthPx.toInt() + 2) / 4) * 4 else 0
-        val qH = if (useOpticalShader) ((heightPx.toInt() + 2) / 4) * 4 else 0
+        val qW = if (useOpticalShader) ((widthPx.toInt() + 1) / 2) * 2 else 0
+        val qH = if (useOpticalShader) ((heightPx.toInt() + 1) / 2) * 2 else 0
         val qR = if (useOpticalShader) radiusPx.toInt().coerceAtLeast(1) else 0
         val qRefr = if (useOpticalShader) (refractionPx * 2f).toInt() else 0
         val qRefl = if (useOpticalShader) (safeRefl * 20f).toInt() else 0
@@ -1382,10 +1394,11 @@ private object LiquidGlassShaderSupport {
             effectCache[key]?.let { return@synchronized it }
             val created = runCatching {
                 val blurEffect = if (wantBlur) {
+                    // TileMode.CLAMP avoids flipped mirror seam strips when cards cross layer edges
                     AndroidRenderEffect.createBlurEffect(
                         qBlur.toFloat(),
                         qBlur.toFloat(),
-                        AndroidShader.TileMode.MIRROR
+                        AndroidShader.TileMode.CLAMP
                     )
                 } else null
                 if (useOpticalShader) {
@@ -1607,8 +1620,8 @@ fun LiquidGlassCard(
     val blurPx = with(density) { blurDp.dp.toPx() }
     val radiusPx = with(density) { cornerRadius.toPx() }
     val qBlurPx = blurPx.toInt().toFloat()
-    val qWidthPx = if (canRealOpticalShader) (((boxWidthPx.toInt() + 2) / 4) * 4).toFloat() else 0f
-    val qHeightPx = if (canRealOpticalShader) (((boxHeightPx.toInt() + 2) / 4) * 4).toFloat() else 0f
+    val qWidthPx = if (canRealOpticalShader) (((boxWidthPx.toInt() + 1) / 2) * 2).toFloat() else 0f
+    val qHeightPx = if (canRealOpticalShader) (((boxHeightPx.toInt() + 1) / 2) * 2).toFloat() else 0f
     val glassRenderEffect = remember(
         canRealBlur,
         canRealOpticalShader,
@@ -1651,15 +1664,13 @@ fun LiquidGlassCard(
                 if (canRealBlur) {
                     Modifier.onGloballyPositioned { coords ->
                         val p = coords.positionInRoot()
-                        val px = p.x.toInt().toFloat()
-                        val py = p.y.toInt().toFloat()
-                        if (rootPosX != px) rootPosX = px
-                        if (rootPosY != py) rootPosY = py
+                        if (abs(rootPosX - p.x) >= 0.5f) rootPosX = p.x
+                        if (abs(rootPosY - p.y) >= 0.5f) rootPosY = p.y
                         if (canRealOpticalShader) {
                             val w = coords.size.width.toFloat()
                             val h = coords.size.height.toFloat()
-                            if (abs(boxWidthPx - w) >= 4f) boxWidthPx = w
-                            if (abs(boxHeightPx - h) >= 4f) boxHeightPx = h
+                            if (abs(boxWidthPx - w) >= 1f) boxWidthPx = w
+                            if (abs(boxHeightPx - h) >= 1f) boxHeightPx = h
                         }
                     }
                 } else Modifier
@@ -2172,10 +2183,74 @@ private fun MiniPlayerProgressTrack(
 
 enum class BottomNavTab(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Inicio", Icons.Rounded.Home),
-    MUSIC("music", "Música", Icons.Rounded.LibraryMusic),
+    MUSIC("music", "Biblioteca", Icons.Rounded.LibraryMusic),
     VIDEOS("videos", "Vídeos", Icons.Rounded.VideoLibrary),
     PLAYLISTS("playlists", "Playlists", Icons.Rounded.QueueMusic),
-    SETTINGS("settings", "Ajustes", Icons.Rounded.Settings)
+    SETTINGS("settings", "Más", Icons.Rounded.MoreHoriz)
+}
+
+/**
+ * Exactly 3 primary dock tabs: Biblioteca, Vídeos, Más.
+ * Home and Playlists remain reachable via the side drawer and navigation routes.
+ */
+val AUREO_DOCK_TABS: List<BottomNavTab> = listOf(
+    BottomNavTab.MUSIC,
+    BottomNavTab.VIDEOS,
+    BottomNavTab.SETTINGS
+)
+
+/**
+ * Shared dark obsidian/graphite Gold Liquid Glass surface for dialogs, menus,
+ * overlays, and confirmation panels requiring crisp readability and contrast.
+ */
+@Composable
+fun AureoGlassDialogSurface(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val bgBrush = remember(palette.isDark) {
+        if (palette.isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xF0161410),
+                    Color(0xF20D0C09)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xF5FFFFFF),
+                    Color(0xF2F3EFE6)
+                )
+            )
+        }
+    }
+    val borderBrush = remember(palette.isDark) {
+        Brush.linearGradient(
+            listOf(
+                AureoPalette.GoldLight.copy(alpha = if (palette.isDark) 0.56f else 0.72f),
+                AureoPalette.GoldRich.copy(alpha = if (palette.isDark) 0.34f else 0.45f),
+                Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.55f),
+                AureoPalette.GoldRich.copy(alpha = if (palette.isDark) 0.40f else 0.50f)
+            )
+        )
+    }
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 18.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.55f),
+                spotColor = AureoPalette.GoldRich.copy(alpha = 0.25f)
+            )
+            .clip(shape)
+            .background(bgBrush)
+            .border(width = 1.15.dp, brush = borderBrush, shape = shape),
+        content = content
+    )
 }
 
 @Composable
@@ -2188,10 +2263,15 @@ fun LiquidGlassBottomNav(
     val effects = LocalLumaEffects.current
     val haptics = rememberLumaHaptics()
     val density = LocalDensity.current
-    val tabs = BottomNavTab.entries
-    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val tabs = AUREO_DOCK_TABS
+    val selectedIndex = when {
+        currentRoute == BottomNavTab.MUSIC.route -> 0
+        currentRoute == BottomNavTab.VIDEOS.route -> 1
+        currentRoute == BottomNavTab.SETTINGS.route || currentRoute.startsWith("settings/") -> 2
+        else -> -1
+    }
     val activeTint = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
-    val inactiveTint = if (palette.isDark) Color(0xFF9EAAB8) else palette.textSecondary.copy(alpha = 0.85f)
+    val inactiveTint = if (palette.isDark) Color(0xFFB5BFC9) else palette.textSecondary.copy(alpha = 0.85f)
 
     val glassMode = effects.effectiveGlassMode
     val isOff = glassMode == LiquidGlassMode.OFF
@@ -2207,7 +2287,6 @@ fun LiquidGlassBottomNav(
         !isOff && !isLight &&
         (dockRefractionStrength > 0.02f || dockRefl > 0.02f || dockLight > 0.02f) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    // Lighter dock blur keeps underlying cards/text legible while the curved meniscus bends them unmistakably
     val blurDp = remember(effects.effectiveBlurLevel) {
         (LumaGlassTier.DOCK.baseBlurDp * 0.34f * effects.effectiveBlurLevel).coerceAtLeast(0f)
     }
@@ -2252,12 +2331,11 @@ fun LiquidGlassBottomNav(
             val solid = if (palette.isDark) AureoPalette.Obsidian else Color(0xFFF5F7FB)
             Brush.verticalGradient(listOf(solid, solid))
         } else if (palette.isDark) {
-            // Optical transparency lets refracted cards/artwork read clearly through the dock
-            val topA = if (canRealBlur) (if (isFull) 0.42f else 0.52f) else 0.84f
-            val botA = if (canRealBlur) (if (isFull) 0.68f else 0.78f) else 0.94f
+            val topA = if (canRealBlur) (if (isFull) 0.44f else 0.54f) else 0.86f
+            val botA = if (canRealBlur) (if (isFull) 0.70f else 0.80f) else 0.95f
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF12110E).copy(alpha = topA),
+                    Color(0xFF14120E).copy(alpha = topA),
                     Color(0xFF060608).copy(alpha = botA)
                 )
             )
@@ -2280,18 +2358,17 @@ fun LiquidGlassBottomNav(
                 if (canRealBlur) {
                     Modifier.onGloballyPositioned { coords ->
                         val p = coords.positionInRoot()
-                        if (rootPosX != p.x) rootPosX = p.x
-                        if (rootPosY != p.y) rootPosY = p.y
+                        if (abs(rootPosX - p.x) >= 0.5f) rootPosX = p.x
+                        if (abs(rootPosY - p.y) >= 0.5f) rootPosY = p.y
                         val w = coords.size.width.toFloat()
                         val h = coords.size.height.toFloat()
-                        if (barWidthPx != w) barWidthPx = w
-                        if (barHeightPx != h) barHeightPx = h
+                        if (abs(barWidthPx - w) >= 1f) barWidthPx = w
+                        if (abs(barHeightPx - h) >= 1f) barHeightPx = h
                     }
                 } else Modifier
             )
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
     ) {
-        // Real hardware-blurred live scrolling content + wallpaper behind the dock
         if (canRealBlur && contentLayer != null) {
             Canvas(
                 modifier = Modifier
@@ -2315,13 +2392,11 @@ fun LiquidGlassBottomNav(
             }
         }
 
-        // Translucent obsidian-graphite frosted veil extending seamlessly behind system nav bars
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(dockVeilBrush)
         )
-        // Refined Aureo warm gold specular top hairline separating dock cleanly from scrolling content
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2331,9 +2406,9 @@ fun LiquidGlassBottomNav(
                     Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            AureoPalette.GoldRich.copy(alpha = if (palette.isDark) 0.34f else 0.42f),
-                            Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.88f),
-                            AureoPalette.GoldLight.copy(alpha = if (palette.isDark) 0.44f else 0.50f),
+                            AureoPalette.GoldRich.copy(alpha = if (palette.isDark) 0.38f else 0.44f),
+                            Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.88f),
+                            AureoPalette.GoldLight.copy(alpha = if (palette.isDark) 0.48f else 0.52f),
                             Color.Transparent
                         )
                     )
@@ -2348,13 +2423,13 @@ fun LiquidGlassBottomNav(
                         WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
                     )
                 )
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { idx, tab ->
                 val selected = idx == selectedIndex
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected && effects.effectiveAnimations) 1.07f else 1f,
+                    targetValue = if (selected && effects.effectiveAnimations) 1.09f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium
@@ -2369,8 +2444,8 @@ fun LiquidGlassBottomNav(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -2386,7 +2461,7 @@ fun LiquidGlassBottomNav(
                         contentDescription = tab.label,
                         tint = itemColor,
                         modifier = Modifier
-                            .size(23.dp)
+                            .size(27.dp)
                             .graphicsLayer {
                                 scaleX = iconScale
                                 scaleY = iconScale
@@ -2396,7 +2471,7 @@ fun LiquidGlassBottomNav(
                     Text(
                         text = tab.label,
                         color = itemColor,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1
                     )

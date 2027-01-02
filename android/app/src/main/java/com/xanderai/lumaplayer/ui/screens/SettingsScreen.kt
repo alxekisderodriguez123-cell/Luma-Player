@@ -153,6 +153,8 @@ fun SettingsScreen(
     onClearArtworkCache: () -> Unit,
     onRemoveExcludedPath: (String) -> Unit,
     onSetNotifications: (Boolean) -> Unit,
+    onSetMusicalPrompts: (Boolean) -> Unit = {},
+    onSetWeeklyRecap: (Boolean) -> Unit = {},
     onSetSleepTimer: (Int) -> Unit,
     onOpenEqualizer: () -> Unit,
     backupState: BackupUiState = BackupUiState(),
@@ -888,12 +890,16 @@ private fun SettingsCategoryContent(
             SettingsCategory.GENERAL -> {
                 SettingsGeneralSection(
                     notificationsEnabled = settings.notificationsEnabled,
+                    musicalPromptsEnabled = settings.musicalPromptsEnabled,
+                    weeklyRecapEnabled = settings.weeklyRecapEnabled,
                     notificationsPermissionGranted = notificationsPermissionGranted,
                     highlightedTargetKey = highlightedTargetKey,
                     requesterFor = requesterFor,
                     sectionAccent = settingsAccent,
                     haptics = haptics,
                     onSetNotifications = onSetNotifications,
+                    onSetMusicalPrompts = onSetMusicalPrompts,
+                    onSetWeeklyRecap = onSetWeeklyRecap,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenAboutDialog = onOpenAboutDialog
                 )

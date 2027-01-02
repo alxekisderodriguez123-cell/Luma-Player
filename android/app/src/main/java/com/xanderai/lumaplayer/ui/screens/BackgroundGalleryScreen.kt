@@ -597,14 +597,14 @@ internal fun BackgroundGalleryDialog(
                     val availableWidth = maxWidth
                     val availableHeight = maxHeight
                     val isCompactHeight = availableHeight < 420.dp
-                    val cardWidth = (availableWidth * 0.72f).coerceIn(210.dp, 340.dp)
-                    val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
+                    val cardWidth = (availableWidth * 0.65f).coerceIn(198.dp, 320.dp)
+                    val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(28.dp)
 
                     val carouselBlock: @Composable (Modifier) -> Unit = { blockModifier ->
                         HorizontalPager(
                             state = pagerState,
                             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
-                            pageSpacing = 12.dp,
+                            pageSpacing = (-6).dp,
                             beyondViewportPageCount = 2,
                             key = { idx -> filteredItems[idx].id },
                             modifier = blockModifier
@@ -620,17 +620,17 @@ internal fun BackgroundGalleryDialog(
                             val allowMotion = effects.effectiveAnimations && !effects.reducedMotion
 
                             val cardScale = if (allowMotion) {
-                                lerp(1f, 0.81f, clampedOffset)
+                                lerp(1f, 0.77f, clampedOffset)
                             } else {
-                                if (page == currentIndex) 1f else 0.91f
+                                if (page == currentIndex) 1f else 0.88f
                             }
                             val cardAlpha = if (allowMotion) {
-                                lerp(1f, 0.56f, clampedOffset)
+                                lerp(1f, 0.58f, clampedOffset)
                             } else {
                                 if (page == currentIndex) 1f else 0.70f
                             }
                             val cardRotationY = if (allowMotion) {
-                                (signedOffset * -15f).coerceIn(-20f, 20f)
+                                (signedOffset * -24f).coerceIn(-28f, 28f)
                             } else {
                                 0f
                             }
@@ -647,14 +647,14 @@ internal fun BackgroundGalleryDialog(
                                 settingsAccent = settingsAccent,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .zIndex(1f - absOffset * 0.35f)
+                                    .zIndex(2f - absOffset * 0.65f)
                                     .graphicsLayer {
-                                        cameraDistance = 14f * density
+                                        cameraDistance = 16f * density
                                         rotationY = cardRotationY
                                         scaleX = cardScale
                                         scaleY = cardScale
                                         translationX = if (allowMotion) {
-                                            signedOffset * -18.dp.toPx()
+                                            signedOffset * -26.dp.toPx()
                                         } else {
                                             0f
                                         }

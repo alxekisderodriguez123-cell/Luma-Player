@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -149,7 +150,8 @@ fun PlaylistsScreen(
     onRemoveTrackFromPlaylist: (Long, Long) -> Unit,
     onReorderPlaylist: (Long, List<Long>) -> Unit,
     onExportPlaylist: (Playlist, Uri) -> Unit,
-    onImportPlaylist: (String, String) -> Unit
+    onImportPlaylist: (String, String) -> Unit,
+    onOpenDrawer: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -702,12 +704,33 @@ fun PlaylistsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Playlists",
-                    color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (onOpenDrawer != null) {
+                        IconButton(
+                            onClick = {
+                                haptics.tick()
+                                onOpenDrawer()
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Abrir menú lateral",
+                                tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Playlists",
+                        color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Row {
                     IconButton(onClick = {
                         importLauncher.launch(arrayOf("application/json", "audio/x-mpegurl", "text/plain", "*/*"))

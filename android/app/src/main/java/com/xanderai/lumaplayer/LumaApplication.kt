@@ -22,9 +22,11 @@ import com.xanderai.lumaplayer.playback.PlaybackController
 import com.xanderai.lumaplayer.studio.data.StudioProjectRepository
 import com.xanderai.lumaplayer.studio.engine.StudioNotifier
 import com.xanderai.lumaplayer.studio.engine.StudioVideoExporter
+import com.xanderai.lumaplayer.data.notifications.AureoMusicalNotificationWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 class LumaApplication : Application(), ImageLoaderFactory {
@@ -83,6 +85,19 @@ class LumaApplication : Application(), ImageLoaderFactory {
                 appScope.launch { repository.refreshLibrary() }
             }
         )
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val s = preferences.settingsFlow.firstOrNull()
+                if (s != null) {
+                    AureoMusicalNotificationWorker.syncSchedule(
+                        context = this@LumaApplication,
+                        notificationsEnabled = s.notificationsEnabled,
+                        promptsEnabled = s.musicalPromptsEnabled,
+                        weeklyRecapEnabled = s.weeklyRecapEnabled
+                    )
+                }
+            }
+        }
     }
 
     override fun newImageLoader(): ImageLoader {

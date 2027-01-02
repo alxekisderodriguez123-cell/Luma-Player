@@ -1,5 +1,6 @@
 package com.xanderai.lumaplayer.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,14 +41,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Source
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,10 +125,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class VideoGroupTab(val label: String) {
-    ALL("Todos"),
     FOLDER("Carpetas"),
+    ALL("Todos"),
     SOURCE("Por origen")
 }
+
+private enum class VideoSortOption(val label: String) {
+    RECENT("Recientes"),
+    NAME("Nombre"),
+    DURATION("Duración"),
+    SIZE("Tamaño")
+}
+
+private data class VideoFolderBucket(
+    val key: String,
+    val displayName: String,
+    val relativePath: String,
+    val videos: List<VideoItem>,
+    val representative: VideoItem
+)
 
 @Composable
 fun VideoLibraryScreen(
@@ -137,12 +159,14 @@ fun VideoLibraryScreen(
     onRefresh: () -> Unit,
     onPlayVideo: (VideoItem) -> Unit,
     youtubeFallbackMode: YouTubeFallbackSearchMode = YouTubeFallbackSearchMode.CONFIRM_BEFORE_SEARCH,
-    onSearchYouTubeFallback: (String) -> Unit = {}
+    onSearchYouTubeFallback: (String) -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
     val haptics = rememberLumaHaptics()
     val gridState = rememberLazyGridState()
+    val foldersGridState = rememberLazyGridState()
     val wheelState = rememberLazyListState()
     val pinchController = rememberPinchZoomController()
     val scope = rememberCoroutineScope()
@@ -151,8 +175,11 @@ fun VideoLibraryScreen(
     val thumbHeightPx = remember(thumbWidthPx) { (thumbWidthPx * 10) / 16 }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedGroupTab by rememberSaveable { mutableStateOf(VideoGroupTab.ALL) }
+    var selectedGroupTab by rememberSaveable { mutableStateOf(VideoGroupTab.FOLDER) }
+    var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedBucketFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var folderSortOption by rememberSaveable { mutableStateOf(VideoSortOption.RECENT) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
     var zoomFeedbackLabel by remember { mutableStateOf<String?>(null) }
     var pendingYouTubeFallbackQuery by remember { mutableStateOf<String?>(null) }
     val columns = videosZoomColumns.coerceIn(1, 3)
@@ -164,11 +191,40 @@ fun VideoLibraryScreen(
         }
     }
 
-    val availableFolders = remember(videos) {
-        videos.groupBy { it.folderName }
-            .map { it.key to it.value.size }
-            .sortedByDescending { it.second }
+    val folderBuckets = remember(videos) {
+        videos.groupBy { video ->
+            when {
+                video.bucketId != 0L -> "bucket_${video.bucketId}"
+                video.relativePath.isNotBlank() -> "rel_${video.relativePath.trim().trimEnd('/').lowercase()}"
+                else -> "name_${video.folderName.ifBlank { "Vídeos" }.lowercase()}"
+            }
+        }.mapNotNull { (key, list) ->
+            if (list.isEmpty()) return@mapNotNull null
+            val rep = list.maxByOrNull { it.dateAddedSec } ?: list.first()
+            val label = rep.folderName.trim().ifBlank {
+                rep.relativePath.trim().trimEnd('/').substringAfterLast('/').ifBlank { "Vídeos" }
+            }
+            VideoFolderBucket(
+                key = key,
+                displayName = label,
+                relativePath = rep.relativePath.trim().trimEnd('/'),
+                videos = list,
+                representative = rep
+            )
+        }.sortedWith(
+            compareByDescending<VideoFolderBucket> { it.videos.size }
+                .thenBy { it.displayName.lowercase() }
+        )
     }
+
+    val activeFolder = remember(folderBuckets, selectedFolderKey) {
+        selectedFolderKey?.let { key -> folderBuckets.find { it.key == key } }
+    }
+
+    BackHandler(enabled = selectedGroupTab == VideoGroupTab.FOLDER && activeFolder != null) {
+        selectedFolderKey = null
+    }
+
     val availableSources = remember(videos) {
         videos.groupBy { it.detectedSource }
             .map { it.key to it.value.size }
@@ -176,27 +232,42 @@ fun VideoLibraryScreen(
     }
 
     val savedVideosOrder = customOrders["videos"]
-    val filtered = remember(videos, searchQuery, selectedGroupTab, selectedBucketFilter, savedVideosOrder) {
-        val base = videos.filter { video ->
+    val filtered = remember(videos, searchQuery, selectedGroupTab, activeFolder, selectedBucketFilter, savedVideosOrder, folderSortOption) {
+        val sourceList = if (selectedGroupTab == VideoGroupTab.FOLDER && activeFolder != null) {
+            activeFolder.videos
+        } else {
+            videos
+        }
+        val base = sourceList.filter { video ->
             val matchesSearch = searchQuery.isBlank() ||
                 video.title.contains(searchQuery, ignoreCase = true) ||
                 video.folderName.contains(searchQuery, ignoreCase = true) ||
                 video.detectedSource.contains(searchQuery, ignoreCase = true)
             val matchesBucket = when (selectedGroupTab) {
                 VideoGroupTab.ALL -> true
-                VideoGroupTab.FOLDER -> selectedBucketFilter == null || video.folderName == selectedBucketFilter
+                VideoGroupTab.FOLDER -> true
                 VideoGroupTab.SOURCE -> selectedBucketFilter == null || video.detectedSource == selectedBucketFilter
             }
             matchesSearch && matchesBucket
         }
         when (selectedGroupTab) {
             VideoGroupTab.ALL -> applyCustomOrder(base, savedVideosOrder) { it.id.toString() }
-            VideoGroupTab.FOLDER -> base.sortedWith(compareBy<VideoItem> { it.folderName.lowercase() }.thenByDescending { it.dateAddedSec })
+            VideoGroupTab.FOLDER -> when (folderSortOption) {
+                VideoSortOption.RECENT -> base.sortedByDescending { it.dateAddedSec }
+                VideoSortOption.NAME -> base.sortedBy { it.title.lowercase() }
+                VideoSortOption.DURATION -> base.sortedByDescending { it.durationMs }
+                VideoSortOption.SIZE -> base.sortedByDescending { it.sizeBytes }
+            }
             VideoGroupTab.SOURCE -> base.sortedWith(compareBy<VideoItem> { it.detectedSource.lowercase() }.thenByDescending { it.dateAddedSec })
         }
     }
     var draggableVideos by remember(filtered) { mutableStateOf(filtered) }
     val featuredVideos = remember(draggableVideos) { draggableVideos.take(8) }
+
+    val showFolderCardsGrid = selectedGroupTab == VideoGroupTab.FOLDER &&
+        activeFolder == null &&
+        searchQuery.isBlank() &&
+        folderBuckets.isNotEmpty()
 
     val triggerYouTubeFallbackIfNeeded: () -> Unit = {
         val clean = searchQuery.trim()
@@ -214,25 +285,89 @@ fun VideoLibraryScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (selectedGroupTab == VideoGroupTab.FOLDER && activeFolder != null) {
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        selectedFolderKey = null
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Volver a carpetas",
+                        tint = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary
+                    )
+                }
+            } else if (onOpenDrawer != null) {
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        onOpenDrawer()
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = "Abrir menú lateral",
+                        tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Vídeos",
+                    text = if (selectedGroupTab == VideoGroupTab.FOLDER && activeFolder != null) {
+                        activeFolder.displayName
+                    } else {
+                        "Vídeos"
+                    },
                     color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
-                    fontSize = 24.sp,
+                    fontSize = 23.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${videos.size} vídeos locales · $columns col.",
+                    text = if (selectedGroupTab == VideoGroupTab.FOLDER && activeFolder != null) {
+                        "${activeFolder.videos.size} vídeos · ${folderSortOption.label}"
+                    } else {
+                        "${videos.size} vídeos locales · ${folderBuckets.size} carpetas"
+                    },
                     color = palette.textMuted,
                     fontSize = 12.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedGroupTab == VideoGroupTab.FOLDER && activeFolder != null) {
+                    Box {
+                        IconButton(onClick = { sortMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sort,
+                                contentDescription = "Ordenar vídeos",
+                                tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = sortMenuExpanded,
+                            onDismissRequest = { sortMenuExpanded = false }
+                        ) {
+                            VideoSortOption.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(if (option == folderSortOption) "✓ ${option.label}" else option.label) },
+                                    onClick = {
+                                        folderSortOption = option
+                                        sortMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 IconButton(onClick = {
                     haptics.tick()
                     onRefresh()
@@ -337,6 +472,9 @@ fun VideoLibraryScreen(
                                     haptics.tick()
                                     selectedGroupTab = tab
                                     selectedBucketFilter = null
+                                    if (tab != VideoGroupTab.FOLDER) {
+                                        selectedFolderKey = null
+                                    }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.Center,
@@ -377,7 +515,7 @@ fun VideoLibraryScreen(
 
                 val subBuckets = when (selectedGroupTab) {
                     VideoGroupTab.ALL -> emptyList()
-                    VideoGroupTab.FOLDER -> availableFolders
+                    VideoGroupTab.FOLDER -> emptyList()
                     VideoGroupTab.SOURCE -> availableSources
                 }
                 if (subBuckets.isNotEmpty()) {
@@ -442,7 +580,32 @@ fun VideoLibraryScreen(
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            if (draggableVideos.isEmpty()) {
+            if (showFolderCardsGrid) {
+                LazyVerticalGrid(
+                    state = foldersGridState,
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 148.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    gridItemsIndexed(
+                        items = folderBuckets,
+                        key = { _, bucket -> "vid_folder_${bucket.key}" },
+                        contentType = { _, _ -> "video_folder_card" }
+                    ) { _, bucket ->
+                        VideoFolderCard(
+                            bucket = bucket,
+                            thumbWidthPx = thumbWidthPx,
+                            thumbHeightPx = thumbHeightPx,
+                            onClick = {
+                                haptics.tick()
+                                selectedFolderKey = bucket.key
+                            }
+                        )
+                    }
+                }
+            } else if (draggableVideos.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1059,3 +1222,123 @@ private fun VideoGridCard(
         }
     }
 }
+
+@Composable
+private fun VideoFolderCard(
+    bucket: VideoFolderBucket,
+    thumbWidthPx: Int,
+    thumbHeightPx: Int,
+    onClick: () -> Unit
+) {
+    val palette = LocalLumaPalette.current
+    val context = LocalContext.current
+    val rep = bucket.representative
+    val thumbRequest = remember(context, rep.contentUri, thumbWidthPx, thumbHeightPx) {
+        ImageRequest.Builder(context)
+            .data(rep.contentUri)
+            .videoFrameMillis(1500)
+            .size(thumbWidthPx, thumbHeightPx)
+            .scale(Scale.FILL)
+            .allowRgb565(true)
+            .crossfade(false)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+    }
+    val totalMb = remember(bucket.videos) {
+        bucket.videos.sumOf { it.sizeBytes } / (1024.0 * 1024.0)
+    }
+
+    LiquidGlassCard(
+        cornerRadius = 20.dp,
+        tier = LumaGlassTier.CARD,
+        enableBackdropBlur = false,
+        onClick = onClick
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 11f)
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .background(palette.backgroundMid),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = bucket.displayName,
+                    tint = if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.65f) else palette.textMuted,
+                    modifier = Modifier.size(34.dp)
+                )
+                AsyncImage(
+                    model = thumbRequest,
+                    contentDescription = bucket.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.55f to Color.Black.copy(alpha = 0.14f),
+                                1f to Color.Black.copy(alpha = 0.72f)
+                            )
+                        )
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.64f))
+                        .border(
+                            0.7.dp,
+                            AureoPalette.GoldLight.copy(alpha = 0.48f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = AureoPalette.GoldLight,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "${bucket.videos.size}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = bucket.displayName,
+                    color = palette.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${bucket.videos.size} ${if (bucket.videos.size == 1) "vídeo" else "vídeos"} · ${String.format("%.1f MB", totalMb)}",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

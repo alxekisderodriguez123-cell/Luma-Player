@@ -25,16 +25,25 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +52,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +71,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -83,6 +96,7 @@ import com.xanderai.lumaplayer.data.model.MediaPermissionState
 import com.xanderai.lumaplayer.data.model.NowPlayingStyle
 import com.xanderai.lumaplayer.data.model.ShuffleConfig
 import com.xanderai.lumaplayer.data.model.VideoResizeOption
+import com.xanderai.lumaplayer.data.notifications.AureoMusicalNotificationWorker
 import com.xanderai.lumaplayer.data.preferences.AppSettings
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfileStore
 import com.xanderai.lumaplayer.data.repository.BackgroundMediaSaveResult
@@ -93,6 +107,9 @@ import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.MediaLibraryNotifier
 import com.xanderai.lumaplayer.data.repository.ScanSummary
 import com.xanderai.lumaplayer.ui.components.AureoAmbientHeaderWash
+import com.xanderai.lumaplayer.ui.components.AureoDrawerAction
+import com.xanderai.lumaplayer.ui.components.AureoGlassDialogSurface
+import com.xanderai.lumaplayer.ui.components.AureoSideDrawerOverlay
 import com.xanderai.lumaplayer.ui.components.BottomNavTab
 import com.xanderai.lumaplayer.ui.components.LiquidGlassBottomNav
 import com.xanderai.lumaplayer.ui.components.LumaBackdrop
@@ -101,12 +118,14 @@ import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.screens.AssignTagsDialog
 import com.xanderai.lumaplayer.ui.screens.AudioTechInfoDialog
 import com.xanderai.lumaplayer.ui.screens.AudiobookBookmarksDialog
+import com.xanderai.lumaplayer.ui.screens.BackgroundGalleryDialog
 import com.xanderai.lumaplayer.ui.screens.BatchMetadataEditorDialog
 import com.xanderai.lumaplayer.ui.screens.EqualizerScreen
 import com.xanderai.lumaplayer.ui.screens.ExpandedPlayerScreen
 import com.xanderai.lumaplayer.ui.screens.HomeLayoutCustomizerDialog
 import com.xanderai.lumaplayer.ui.screens.HomeScreen
 import com.xanderai.lumaplayer.ui.screens.ListeningStatsScreen
+import com.xanderai.lumaplayer.ui.screens.Mp4ToMp3Screen
 import com.xanderai.lumaplayer.ui.screens.MusicLibraryScreen
 import com.xanderai.lumaplayer.ui.screens.NowPlayingGalleryDialog
 import com.xanderai.lumaplayer.ui.screens.PlaylistsScreen
@@ -115,15 +134,18 @@ import com.xanderai.lumaplayer.ui.screens.QuickActionsCustomizerDialog
 import com.xanderai.lumaplayer.ui.screens.SettingsCategory
 import com.xanderai.lumaplayer.ui.screens.SettingsScreen
 import com.xanderai.lumaplayer.ui.screens.ShuffleAndBlacklistDialog
+import com.xanderai.lumaplayer.ui.screens.SleepTimerDialog
 import com.xanderai.lumaplayer.ui.screens.SmartPlaylistsScreen
 import com.xanderai.lumaplayer.ui.screens.SplashScreen
 import com.xanderai.lumaplayer.ui.screens.TagsManagerScreen
 import com.xanderai.lumaplayer.ui.screens.VideoLibraryScreen
 import com.xanderai.lumaplayer.ui.screens.VideoPlayerScreen
+import com.xanderai.lumaplayer.ui.screens.WidgetsPickerScreen
 import com.xanderai.lumaplayer.ui.screens.YouTubePlayerScreen
 import com.xanderai.lumaplayer.ui.screens.YouTubeScreen
 import com.xanderai.lumaplayer.studio.ui.StudioEditorScreen
 import com.xanderai.lumaplayer.studio.ui.StudioHubScreen
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaContentLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
@@ -133,10 +155,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private val MAIN_TAB_ORDER = listOf(
-    BottomNavTab.HOME,
     BottomNavTab.MUSIC,
     BottomNavTab.VIDEOS,
-    BottomNavTab.PLAYLISTS,
     BottomNavTab.SETTINGS
 )
 
@@ -149,11 +169,9 @@ private val MAIN_TAB_ROUTES = setOf(
 )
 
 private val TAB_ORDER_MAP = mapOf(
-    BottomNavTab.HOME.route to 0,
-    BottomNavTab.MUSIC.route to 1,
-    BottomNavTab.VIDEOS.route to 2,
-    BottomNavTab.PLAYLISTS.route to 3,
-    BottomNavTab.SETTINGS.route to 4
+    BottomNavTab.MUSIC.route to 0,
+    BottomNavTab.VIDEOS.route to 1,
+    BottomNavTab.SETTINGS.route to 2
 )
 
 private enum class PendingDriveAction {
@@ -174,7 +192,9 @@ private val EDGE_SWIPE_BACK_ROUTES = setOf(
     "music_favorites",
     "queue",
     "equalizer",
-    "studio_hub"
+    "studio_hub",
+    "widgets",
+    "mp4_to_mp3?videoId={videoId}&videoUri={videoUri}"
 )
 
 private val PLAYER_OVERLAY_HIDDEN_ROUTES = setOf(
@@ -184,7 +204,8 @@ private val PLAYER_OVERLAY_HIDDEN_ROUTES = setOf(
     "video_player",
     "youtube_player/{videoId}",
     "studio_hub",
-    "studio_editor?projectId={projectId}&videoId={videoId}"
+    "studio_editor?projectId={projectId}&videoId={videoId}",
+    "mp4_to_mp3?videoId={videoId}&videoUri={videoUri}"
 )
 
 @Composable
@@ -255,7 +276,11 @@ fun LumaNavHost(
     var showHomeLayoutDialog by remember { mutableStateOf(false) }
     var showQuickActionsDialog by remember { mutableStateOf(false) }
     var isBackgroundGalleryOpen by remember { mutableStateOf(false) }
+    var showBackgroundGalleryFromDrawer by remember { mutableStateOf(false) }
     var showNowPlayingGalleryFromPlayer by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var isDrawerOpen by remember { mutableStateOf(false) }
+    var locateTrackRequest by remember { mutableIntStateOf(0) }
     var isPlayerOverlayOpen by remember { mutableStateOf(false) }
     var pendingSettingsHighlightKey by remember { mutableStateOf<String?>(null) }
 
@@ -644,7 +669,7 @@ fun LumaNavHost(
 
     val isSettingsCategoryRoute = currentRoute.startsWith("settings/")
     val showChrome = currentRoute in MAIN_TAB_ROUTES || isSettingsCategoryRoute
-    val canSwipeTabs = currentRoute in MAIN_TAB_ROUTES && selectedPlaylistId == null
+    val canSwipeTabs = currentRoute in TAB_ORDER_MAP.keys && selectedPlaylistId == null && !isDrawerOpen
     val isPlayerOverlayVisible = isPlayerOverlayOpen && currentRoute !in PLAYER_OVERLAY_HIDDEN_ROUTES
     val contentLayer = rememberGraphicsLayer()
     val isFullscreenVideoRoute = currentRoute == "video_player" || currentRoute?.startsWith("youtube_player") == true
@@ -715,6 +740,7 @@ fun LumaNavHost(
 
     val shouldPauseBackdrop =
         isBackgroundGalleryOpen ||
+            showBackgroundGalleryFromDrawer ||
             showNowPlayingGalleryFromPlayer ||
             isPlayerOverlayVisible ||
             isFullscreenVideoRoute ||
@@ -966,6 +992,36 @@ fun LumaNavHost(
                             onRequestNotificationPermission = onRequestNotificationPermission,
                             onSetNotifications = { v ->
                                 scope.launch { app.preferences.setNotificationsEnabled(v) }
+                                AureoMusicalNotificationWorker.syncSchedule(
+                                    context = context,
+                                    notificationsEnabled = v,
+                                    promptsEnabled = settings.musicalPromptsEnabled,
+                                    weeklyRecapEnabled = settings.weeklyRecapEnabled
+                                )
+                                if (v && !notificationsPermissionGranted) {
+                                    onRequestNotificationPermission()
+                                }
+                            },
+                            onSetMusicalPrompts = { v ->
+                                scope.launch { app.preferences.setMusicalPromptsEnabled(v) }
+                                AureoMusicalNotificationWorker.syncSchedule(
+                                    context = context,
+                                    notificationsEnabled = settings.notificationsEnabled,
+                                    promptsEnabled = v,
+                                    weeklyRecapEnabled = settings.weeklyRecapEnabled
+                                )
+                                if (v && !notificationsPermissionGranted) {
+                                    onRequestNotificationPermission()
+                                }
+                            },
+                            onSetWeeklyRecap = { v ->
+                                scope.launch { app.preferences.setWeeklyRecapEnabled(v) }
+                                AureoMusicalNotificationWorker.syncSchedule(
+                                    context = context,
+                                    notificationsEnabled = settings.notificationsEnabled,
+                                    promptsEnabled = settings.musicalPromptsEnabled,
+                                    weeklyRecapEnabled = v
+                                )
                                 if (v && !notificationsPermissionGranted) {
                                     onRequestNotificationPermission()
                                 }
@@ -1177,7 +1233,7 @@ fun LumaNavHost(
                         composable("splash") {
                             SplashScreen(
                                 onFinished = {
-                                    navController.navigate(BottomNavTab.HOME.route) {
+                                    navController.navigate(BottomNavTab.MUSIC.route) {
                                         popUpTo("splash") { inclusive = true }
                                     }
                                 }
@@ -1263,7 +1319,8 @@ fun LumaNavHost(
                                         launchSingleTop = true
                                     }
                                 },
-                                studioRecentCount = studioProjects.size
+                                studioRecentCount = studioProjects.size,
+                                onOpenDrawer = { isDrawerOpen = true }
                             )
                         }
 
@@ -1320,7 +1377,10 @@ fun LumaNavHost(
                             onBlacklistTrack = { t -> scope.launch { app.repository.blacklistTrack(t) } },
                             onBlacklistTracks = { list -> scope.launch { app.repository.blacklistTracks(list) } },
                             onBlacklistArtist = { artist -> scope.launch { app.repository.blacklistArtist(artist) } },
-                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) }
+                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) },
+                            onDeleteTracks = { list -> startBatchPermanentDeleteFlow(list) },
+                            locateCurrentTrackRequest = locateTrackRequest,
+                            onOpenDrawer = { isDrawerOpen = true }
                         )
                     }
 
@@ -1377,7 +1437,8 @@ fun LumaNavHost(
                             onBlacklistTrack = { t -> scope.launch { app.repository.blacklistTrack(t) } },
                             onBlacklistTracks = { list -> scope.launch { app.repository.blacklistTracks(list) } },
                             onBlacklistArtist = { artist -> scope.launch { app.repository.blacklistArtist(artist) } },
-                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) }
+                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) },
+                            onDeleteTracks = { list -> startBatchPermanentDeleteFlow(list) }
                         )
                     }
 
@@ -1436,7 +1497,8 @@ fun LumaNavHost(
                             onBlacklistTrack = { t -> scope.launch { app.repository.blacklistTrack(t) } },
                             onBlacklistTracks = { list -> scope.launch { app.repository.blacklistTracks(list) } },
                             onBlacklistArtist = { artist -> scope.launch { app.repository.blacklistArtist(artist) } },
-                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) }
+                            onResumeAudiobookTrack = { t -> app.playbackController.resumeAudioFromSavedPosition(t) },
+                            onDeleteTracks = { list -> startBatchPermanentDeleteFlow(list) }
                         )
                     }
 
@@ -1459,7 +1521,8 @@ fun LumaNavHost(
                                 navController.navigate("video_player")
                             },
                             youtubeFallbackMode = settings.youtubeFallbackSearchMode,
-                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) }
+                            onSearchYouTubeFallback = { query -> openYouTubeSearch(query) },
+                            onOpenDrawer = { isDrawerOpen = true }
                         )
                     }
 
@@ -1508,7 +1571,8 @@ fun LumaNavHost(
                             },
                             onImportPlaylist = { rawContent, fallback ->
                                 scope.launch { app.repository.importPlaylistFromContent(rawContent, fallback) }
-                            }
+                            },
+                            onOpenDrawer = { isDrawerOpen = true }
                         )
                     }
 
@@ -1576,6 +1640,28 @@ fun LumaNavHost(
                                 } else {
                                     navController.navigate("studio_hub") {
                                         launchSingleTop = true
+                                    }
+                                }
+                            },
+                            onConvertToMp3 = {
+                                val activeVid = playbackState.currentMediaId
+                                val activeUri = playbackState.currentContentUri
+                                app.playbackController.pauseVideoOnExit()
+                                when {
+                                    activeVid != null && activeVid > 0L -> {
+                                        navController.navigate("mp4_to_mp3?videoId=$activeVid") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                    activeUri != null -> {
+                                        navController.navigate("mp4_to_mp3?videoUri=${Uri.encode(activeUri.toString())}") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                    else -> {
+                                        navController.navigate("mp4_to_mp3") {
+                                            launchSingleTop = true
+                                        }
                                     }
                                 }
                             }
@@ -1760,6 +1846,45 @@ fun LumaNavHost(
                             }
                         )
                     }
+
+                    composable("widgets") {
+                        WidgetsPickerScreen(
+                            playbackState = playbackState,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(
+                        route = "mp4_to_mp3?videoId={videoId}&videoUri={videoUri}",
+                        arguments = listOf(
+                            navArgument("videoId") {
+                                type = NavType.LongType
+                                defaultValue = -1L
+                            },
+                            navArgument("videoUri") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val videoIdArg = backStackEntry.arguments?.getLong("videoId") ?: -1L
+                        val videoUriArg = backStackEntry.arguments?.getString("videoUri")
+                        val preloadedVideo = remember(videoIdArg, videos) {
+                            if (videoIdArg > 0L) videos.find { it.id == videoIdArg } else null
+                        }
+                        val preloadedUri = remember(videoUriArg) {
+                            videoUriArg?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        }
+                        Mp4ToMp3Screen(
+                            initialVideo = preloadedVideo,
+                            initialVideoUri = preloadedUri,
+                            onBack = { navController.popBackStack() },
+                            onConversionSuccess = {
+                                scope.launch { app.repository.refreshLibrary() }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1774,6 +1899,51 @@ fun LumaNavHost(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                 ) {
+                    val showLocateButton =
+                        currentRoute == BottomNavTab.MUSIC.route &&
+                            playbackState.currentMediaId != null &&
+                            playbackState.currentKind == MediaKind.AUDIO
+                    if (showLocateButton) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .padding(bottom = 8.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (palette.isDark) Color(0xEC16130E) else palette.glassSurface)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.62f)
+                                        else palette.accentSecondary.copy(alpha = 0.68f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        haptics.tick()
+                                        locateTrackRequest++
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = "Ir a la pista actual",
+                                    tint = if (palette.isDark) AureoPalette.GoldLight else palette.accentSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Ubicar actual",
+                                    color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
                     MiniPlayerBar(
                         playbackState = playbackState,
                         progressFlow = app.playbackController.progressState,
@@ -1890,69 +2060,137 @@ fun LumaNavHost(
                 }
             }
         }
+        val sleepTimerBadge = if (playbackState.sleepTimer.active) {
+            "${(playbackState.sleepTimer.remainingSeconds / 60L) + 1L} min"
+        } else null
+        AureoSideDrawerOverlay(
+            visible = isDrawerOpen,
+            sleepTimerLabel = sleepTimerBadge,
+            onDismiss = { isDrawerOpen = false },
+            onSelectAction = { action ->
+                isDrawerOpen = false
+                when (action) {
+                    AureoDrawerAction.THEMES -> showBackgroundGalleryFromDrawer = true
+                    AureoDrawerAction.WIDGETS -> navController.navigate("widgets") { launchSingleTop = true }
+                    AureoDrawerAction.EQUALIZER -> navController.navigate("equalizer") { launchSingleTop = true }
+                    AureoDrawerAction.NOW_PLAYING -> showNowPlayingGalleryFromPlayer = true
+                    AureoDrawerAction.SLEEP_TIMER -> showSleepTimerDialog = true
+                    AureoDrawerAction.PLAYLISTS -> navController.navigate(BottomNavTab.PLAYLISTS.route) { launchSingleTop = true }
+                    AureoDrawerAction.MP4_TO_MP3 -> navController.navigate("mp4_to_mp3") { launchSingleTop = true }
+                    AureoDrawerAction.SETTINGS -> selectMainTab(BottomNavTab.SETTINGS)
+                }
+            }
+        )
     }
 
     if (showManageMediaExplainDialog) {
         val queuedTrack = pendingManageMediaTrack
-        AlertDialog(
+        Dialog(
             onDismissRequest = {
                 showManageMediaExplainDialog = false
                 pendingManageMediaTrack = null
-            },
-            title = { Text("Gestión multimedia directa (opcional)") },
-            text = {
-                Text(
-                    "En Android 12 o superior puedes conceder a Aureo Player permiso de gestión multimedia para eliminar canciones confirmadas sin una ventana extra del sistema cada vez.\n\n" +
-                        "Si prefieres no activarlo, puedes continuar usando la confirmación estándar de Android."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showManageMediaExplainDialog = false
-                    scope.launch { app.preferences.setManageMediaPromptShown(true) }
-                    val intent = MediaDeleteHelper.createManageMediaSettingsIntent(context)
-                    if (intent != null) {
-                        manageMediaSettingsLauncher.launch(intent)
-                    } else if (queuedTrack != null) {
-                        pendingManageMediaTrack = null
-                        proceedSystemDelete(queuedTrack)
+            }
+        ) {
+            AureoGlassDialogSurface(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Gestión multimedia directa (opcional)",
+                        color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "En Android 12 o superior puedes conceder a Aureo Player permiso de gestión multimedia para eliminar canciones confirmadas sin una ventana extra del sistema cada vez.\n\n" +
+                            "Si prefieres no activarlo, puedes continuar usando la confirmación estándar de Android.",
+                        color = palette.textPrimary,
+                        fontSize = 13.5.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = {
+                            showManageMediaExplainDialog = false
+                            scope.launch { app.preferences.setManageMediaPromptShown(true) }
+                            pendingManageMediaTrack = null
+                            if (queuedTrack != null) {
+                                proceedSystemDelete(queuedTrack)
+                            }
+                        }) {
+                            Text("Continuar sin permiso", color = palette.textSecondary)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TextButton(onClick = {
+                            showManageMediaExplainDialog = false
+                            scope.launch { app.preferences.setManageMediaPromptShown(true) }
+                            val intent = MediaDeleteHelper.createManageMediaSettingsIntent(context)
+                            if (intent != null) {
+                                manageMediaSettingsLauncher.launch(intent)
+                            } else if (queuedTrack != null) {
+                                pendingManageMediaTrack = null
+                                proceedSystemDelete(queuedTrack)
+                            }
+                        }) {
+                            Text(
+                                "Configurar permiso",
+                                color = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
-                }) {
-                    Text("Configurar permiso")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showManageMediaExplainDialog = false
-                    scope.launch { app.preferences.setManageMediaPromptShown(true) }
-                    pendingManageMediaTrack = null
-                    if (queuedTrack != null) {
-                        proceedSystemDelete(queuedTrack)
-                    }
-                }) {
-                    Text("Continuar sin permiso")
                 }
             }
-        )
+        }
     }
 
     if (noticeDialogMessage != null) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = {
                 noticeDialogTitle = null
                 noticeDialogMessage = null
-            },
-            title = { Text(noticeDialogTitle ?: "Aviso") },
-            text = { Text(noticeDialogMessage.orEmpty()) },
-            confirmButton = {
-                TextButton(onClick = {
-                    noticeDialogTitle = null
-                    noticeDialogMessage = null
-                }) {
-                    Text("Aceptar")
+            }
+        ) {
+            AureoGlassDialogSurface(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = noticeDialogTitle ?: "Aviso",
+                        color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = noticeDialogMessage.orEmpty(),
+                        color = palette.textPrimary,
+                        fontSize = 14.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = {
+                            noticeDialogTitle = null
+                            noticeDialogMessage = null
+                        }) {
+                            Text(
+                                "Aceptar",
+                                color = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 
     techInfoTrack?.let { t ->
@@ -2078,6 +2316,41 @@ fun LumaNavHost(
                 scope.launch { app.preferences.setNowPlayingStyle(NowPlayingStyle.DEFAULT) }
             },
             onDismiss = { showNowPlayingGalleryFromPlayer = false }
+        )
+    }
+
+    if (showBackgroundGalleryFromDrawer) {
+        BackgroundGalleryDialog(
+            activePresetId = settings.presetBackgroundId,
+            hasCustomFileBackground = settings.customBackgroundType != CustomBackgroundType.NONE,
+            backgroundBlur = settings.backgroundBlur,
+            backgroundDim = settings.backgroundDim,
+            backgroundBrightness = settings.backgroundBrightness,
+            onApplyPreset = { presetId ->
+                scope.launch {
+                    app.artworkCacheManager.clearCustomBackgrounds()
+                    app.preferences.setPresetBackground(presetId)
+                }
+            },
+            onResetToDefault = {
+                scope.launch {
+                    app.artworkCacheManager.clearCustomBackgrounds()
+                    app.preferences.resetToDefaultBackground()
+                }
+            },
+            onDismiss = { showBackgroundGalleryFromDrawer = false }
+        )
+    }
+
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            active = playbackState.sleepTimer.active,
+            remainingSeconds = playbackState.sleepTimer.remainingSeconds,
+            onSelectMinutes = { mins ->
+                app.playbackController.startSleepTimer(mins)
+                showSleepTimerDialog = false
+            },
+            onDismiss = { showSleepTimerDialog = false }
         )
     }
 }

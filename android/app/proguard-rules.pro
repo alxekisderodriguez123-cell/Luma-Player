@@ -24,3 +24,8 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.xanderai.lumaplayer.ui.screens.YouTubeIFrameJsBridge { *; }
+
+# Keep pure-Java LAME MP3 encoder (jump3r) for offline MP4 -> MP3 conversion
+-keep class de.sciss.jump3r.** { *; }
+-dontwarn de.sciss.jump3r.**
+-dontwarn javax.sound.**

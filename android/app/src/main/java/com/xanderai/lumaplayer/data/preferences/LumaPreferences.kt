@@ -95,6 +95,8 @@ data class AppSettings(
     val gestureHapticsEnabled: Boolean = true,
     val backgroundPlayback: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val musicalPromptsEnabled: Boolean = true,
+    val weeklyRecapEnabled: Boolean = true,
     val gaplessPlayback: Boolean = true,
     val crossfadeSeconds: Int = 0,           // 0..12 seconds
     val resumePlaybackOnStart: Boolean = true,
@@ -190,6 +192,8 @@ class LumaPreferences(private val context: Context) {
 
         val BACKGROUND_PLAYBACK = booleanPreferencesKey("background_playback")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val MUSICAL_PROMPTS_ENABLED = booleanPreferencesKey("musical_prompts_enabled")
+        val WEEKLY_RECAP_ENABLED = booleanPreferencesKey("weekly_recap_enabled")
         val GAPLESS_PLAYBACK = booleanPreferencesKey("gapless_playback")
         val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
         val RESUME_ON_START = booleanPreferencesKey("resume_on_start")
@@ -327,6 +331,8 @@ class LumaPreferences(private val context: Context) {
             gestureHapticsEnabled = prefs[Keys.GESTURE_HAPTICS_ENABLED] ?: true,
             backgroundPlayback = prefs[Keys.BACKGROUND_PLAYBACK] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            musicalPromptsEnabled = prefs[Keys.MUSICAL_PROMPTS_ENABLED] ?: true,
+            weeklyRecapEnabled = prefs[Keys.WEEKLY_RECAP_ENABLED] ?: true,
             gaplessPlayback = prefs[Keys.GAPLESS_PLAYBACK] ?: true,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 0,
             resumePlaybackOnStart = prefs[Keys.RESUME_ON_START] ?: true,
@@ -679,6 +685,14 @@ class LumaPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
     }
 
+    suspend fun setMusicalPromptsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MUSICAL_PROMPTS_ENABLED] = enabled }
+    }
+
+    suspend fun setWeeklyRecapEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.WEEKLY_RECAP_ENABLED] = enabled }
+    }
+
     suspend fun setGaplessPlayback(enabled: Boolean) {
         context.dataStore.edit { it[Keys.GAPLESS_PLAYBACK] = enabled }
     }
@@ -896,6 +910,8 @@ class LumaPreferences(private val context: Context) {
             put("gestureHapticsEnabled", s.gestureHapticsEnabled)
             put("backgroundPlayback", s.backgroundPlayback)
             put("notificationsEnabled", s.notificationsEnabled)
+            put("musicalPromptsEnabled", s.musicalPromptsEnabled)
+            put("weeklyRecapEnabled", s.weeklyRecapEnabled)
             put("gaplessPlayback", s.gaplessPlayback)
             put("crossfadeSeconds", s.crossfadeSeconds)
             put("resumePlaybackOnStart", s.resumePlaybackOnStart)
@@ -1005,6 +1021,8 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("gestureHapticsEnabled")) prefs[Keys.GESTURE_HAPTICS_ENABLED] = settingsObj.optBoolean("gestureHapticsEnabled", true)
                 if (settingsObj.has("backgroundPlayback")) prefs[Keys.BACKGROUND_PLAYBACK] = settingsObj.optBoolean("backgroundPlayback", true)
                 if (settingsObj.has("notificationsEnabled")) prefs[Keys.NOTIFICATIONS_ENABLED] = settingsObj.optBoolean("notificationsEnabled", true)
+                if (settingsObj.has("musicalPromptsEnabled")) prefs[Keys.MUSICAL_PROMPTS_ENABLED] = settingsObj.optBoolean("musicalPromptsEnabled", true)
+                if (settingsObj.has("weeklyRecapEnabled")) prefs[Keys.WEEKLY_RECAP_ENABLED] = settingsObj.optBoolean("weeklyRecapEnabled", true)
                 if (settingsObj.has("gaplessPlayback")) prefs[Keys.GAPLESS_PLAYBACK] = settingsObj.optBoolean("gaplessPlayback", true)
                 if (settingsObj.has("crossfadeSeconds")) prefs[Keys.CROSSFADE_SECONDS] = settingsObj.optInt("crossfadeSeconds", 0).coerceIn(0, 12)
                 if (settingsObj.has("resumePlaybackOnStart")) prefs[Keys.RESUME_ON_START] = settingsObj.optBoolean("resumePlaybackOnStart", true)

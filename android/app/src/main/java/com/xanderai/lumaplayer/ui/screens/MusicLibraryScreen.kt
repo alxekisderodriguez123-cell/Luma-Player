@@ -51,12 +51,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -65,11 +68,13 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
@@ -203,7 +208,10 @@ fun MusicLibraryScreen(
     onBlacklistTrack: ((AudioTrack) -> Unit)? = null,
     onBlacklistTracks: ((List<AudioTrack>) -> Unit)? = null,
     onBlacklistArtist: ((String) -> Unit)? = null,
-    onResumeAudiobookTrack: ((AudioTrack) -> Unit)? = null
+    onResumeAudiobookTrack: ((AudioTrack) -> Unit)? = null,
+    onDeleteTracks: ((List<AudioTrack>) -> Unit)? = null,
+    locateCurrentTrackRequest: Int = 0,
+    onOpenDrawer: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -277,10 +285,20 @@ fun MusicLibraryScreen(
     }
 
     var playlistPickerTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var batchPlaylistPickerTracks by remember { mutableStateOf<List<AudioTrack>?>(null) }
+    var confirmBatchDeleteTracks by remember { mutableStateOf<List<AudioTrack>?>(null) }
+    var locateNoticeMessage by remember { mutableStateOf<String?>(null) }
     var infoTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var editTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var coverTargetTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var pendingYouTubeFallbackQuery by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(locateNoticeMessage) {
+        if (locateNoticeMessage != null) {
+            delay(2600L)
+            locateNoticeMessage = null
+        }
+    }
 
     val coverPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -368,6 +386,31 @@ fun MusicLibraryScreen(
 
     var draggableTracks by remember(filteredTracks) { mutableStateOf(filteredTracks) }
     val latestDraggableTracks by rememberUpdatedState(draggableTracks)
+
+    LaunchedEffect(locateCurrentTrackRequest) {
+        if (locateCurrentTrackRequest <= 0) return@LaunchedEffect
+        val targetId = currentPlayingId
+        if (targetId == null) {
+            locateNoticeMessage = "No hay ninguna canción en reproducción."
+            return@LaunchedEffect
+        }
+        selectedAlbumKey = null
+        selectedTab = 0
+        val currentList = latestDraggableTracks
+        val targetIdx = currentList.indexOfFirst { it.id == targetId }
+        if (targetIdx >= 0) {
+            locateNoticeMessage = null
+            highlightedTrackId = targetId
+            songsListState.animateScrollToItem(targetIdx)
+        } else {
+            val existsInLibrary = tracks.any { it.id == targetId }
+            locateNoticeMessage = if (existsInLibrary) {
+                "La pista actual está oculta por el filtro o la búsqueda activa."
+            } else {
+                "La pista actual no pertenece a la biblioteca local."
+            }
+        }
+    }
 
     val songsDragState = rememberLazyListDragReorderState(
         listState = songsListState,
@@ -506,6 +549,21 @@ fun MusicLibraryScreen(
                         tint = palette.textPrimary
                     )
                 }
+            } else if (onOpenDrawer != null) {
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        onOpenDrawer()
+                    },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = "Abrir menú lateral",
+                        tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -527,6 +585,38 @@ fun MusicLibraryScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (tracks.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        if (selectionMode) {
+                            selectionMode = false
+                            selectedTrackIds = emptySet()
+                        } else {
+                            selectionMode = true
+                            selectedTab = 0
+                        }
+                    },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .then(
+                            if (selectionMode) {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(resolvedAccent.copy(alpha = 0.18f))
+                                    .border(1.dp, resolvedAccent.copy(alpha = 0.65f), CircleShape)
+                            } else Modifier
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (selectionMode) Icons.Rounded.CheckCircle else Icons.Rounded.Checklist,
+                        contentDescription = if (selectionMode) "Salir de selección múltiple" else "Selección múltiple",
+                        tint = if (selectionMode) resolvedAccent else if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             IconButton(
@@ -765,7 +855,43 @@ fun MusicLibraryScreen(
             }
         }
 
+        locateNoticeMessage?.let { msg ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (palette.isDark) Color(0xE8181510) else palette.glassSurface)
+                    .border(
+                        1.dp,
+                        if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.55f) else resolvedAccent.copy(alpha = 0.5f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = if (palette.isDark) AureoPalette.GoldLight else resolvedAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = msg,
+                    color = palette.textPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         if (selectionMode) {
+            val visibleIds = remember(draggableTracks) { draggableTracks.map { it.id }.toSet() }
+            val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedTrackIds }
             val pickedTracks = remember(selectedTrackIds, tracks) {
                 tracks.filter { it.id in selectedTrackIds }
             }
@@ -775,8 +901,12 @@ fun MusicLibraryScreen(
                     .padding(horizontal = 18.dp)
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(palette.accentPrimary.copy(alpha = 0.16f))
-                    .border(1.dp, palette.accentSecondary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .background(if (palette.isDark) Color(0xEC16130E) else palette.accentPrimary.copy(alpha = 0.16f))
+                    .border(
+                        1.dp,
+                        if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.55f) else palette.accentSecondary.copy(alpha = 0.5f),
+                        RoundedCornerShape(14.dp)
+                    )
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -784,9 +914,45 @@ fun MusicLibraryScreen(
             ) {
                 Text(
                     text = "${pickedTracks.size} sel.",
-                    color = palette.textPrimary,
+                    color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
+                )
+                LibraryControlChip(
+                    icon = Icons.Rounded.SelectAll,
+                    label = if (allVisibleSelected) "Ninguna" else "Todas",
+                    active = allVisibleSelected,
+                    accentColor = resolvedAccent,
+                    onClick = {
+                        haptics.tick()
+                        selectedTrackIds = if (allVisibleSelected) {
+                            selectedTrackIds - visibleIds
+                        } else {
+                            selectedTrackIds + visibleIds
+                        }
+                    }
+                )
+                LibraryControlChip(
+                    icon = Icons.Rounded.Share,
+                    label = "Compartir",
+                    active = pickedTracks.isNotEmpty(),
+                    accentColor = resolvedAccent,
+                    onClick = {
+                        if (pickedTracks.isNotEmpty()) {
+                            MediaShareHelper.shareAudioTracks(context, pickedTracks)
+                        }
+                    }
+                )
+                LibraryControlChip(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    label = "Playlist",
+                    active = pickedTracks.isNotEmpty(),
+                    accentColor = resolvedAccent,
+                    onClick = {
+                        if (pickedTracks.isNotEmpty()) {
+                            batchPlaylistPickerTracks = pickedTracks
+                        }
+                    }
                 )
                 if (onOpenAssignTags != null) {
                     LibraryControlChip(
@@ -810,6 +976,19 @@ fun MusicLibraryScreen(
                         }
                     )
                 }
+                if (onDeleteTracks != null) {
+                    LibraryControlChip(
+                        icon = Icons.Rounded.Delete,
+                        label = "Eliminar",
+                        active = false,
+                        accentColor = palette.danger,
+                        onClick = {
+                            if (pickedTracks.isNotEmpty()) {
+                                confirmBatchDeleteTracks = pickedTracks
+                            }
+                        }
+                    )
+                }
                 if (onBlacklistTracks != null) {
                     LibraryControlChip(
                         icon = Icons.Rounded.Block,
@@ -827,7 +1006,7 @@ fun MusicLibraryScreen(
                 }
                 LibraryControlChip(
                     icon = Icons.Rounded.Close,
-                    label = "Cancelar",
+                    label = "Salir",
                     active = false,
                     accentColor = palette.textMuted,
                     onClick = {
@@ -2430,6 +2609,51 @@ fun MusicLibraryScreen(
             onSelectPlaylist = { playlistId ->
                 onAddToPlaylist(playlistId, targetTrack.id)
                 playlistPickerTrack = null
+            }
+        )
+    }
+
+    batchPlaylistPickerTracks?.let { targets ->
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onDismiss = { batchPlaylistPickerTracks = null },
+            onSelectPlaylist = { playlistId ->
+                targets.forEach { t -> onAddToPlaylist(playlistId, t.id) }
+                batchPlaylistPickerTracks = null
+                selectionMode = false
+                selectedTrackIds = emptySet()
+            }
+        )
+    }
+
+    confirmBatchDeleteTracks?.let { targets ->
+        AlertDialog(
+            onDismissRequest = { confirmBatchDeleteTracks = null },
+            containerColor = if (palette.isDark) Color(0xF215120E) else palette.backgroundMid,
+            titleContentColor = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
+            textContentColor = palette.textPrimary,
+            title = { Text("Eliminar ${targets.size} canciones") },
+            text = {
+                Text(
+                    "Se eliminarán definitivamente del dispositivo ${targets.size} archivo(s) de audio seleccionados. Esta acción no se puede deshacer."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmBatchDeleteTracks = null
+                        onDeleteTracks?.invoke(targets)
+                        selectionMode = false
+                        selectedTrackIds = emptySet()
+                    }
+                ) {
+                    Text("Eliminar", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatchDeleteTracks = null }) {
+                    Text("Cancelar", color = palette.textSecondary)
+                }
             }
         )
     }

@@ -8,16 +8,20 @@
     <string name="notification_channel_desc">Controles de música y vídeo en segundo plano y pantalla de bloqueo</string>
     <string name="notification_new_media_channel_name">Nueva música y vídeos</string>
     <string name="notification_new_media_channel_desc">Avisos de Aureo Player cuando se añaden nuevas canciones o vídeos al dispositivo</string>
+    <string name="notification_prompts_channel_name">Sugerencias musicales</string>
+    <string name="notification_prompts_channel_desc">Recordatorios locales ocasionales para volver a escuchar tu biblioteca</string>
+    <string name="notification_recap_channel_name">Resumen semanal</string>
+    <string name="notification_recap_channel_desc">Resumen local semanal con tus canciones y artistas más escuchados</string>
     <string name="no_track_playing">Sin reproducción activa</string>
     <string name="tap_to_open">Toca para abrir Aureo Player</string>
 
     <!-- Navegación -->
     <string name="nav_home">Inicio</string>
-    <string name="nav_music">Música</string>
+    <string name="nav_music">Biblioteca</string>
     <string name="nav_videos">Vídeos</string>
     <string name="nav_playlists">Playlists</string>
     <string name="nav_queue">Cola</string>
-    <string name="nav_settings">Ajustes</string>
+    <string name="nav_settings">Más</string>
 
     <!-- Permisos y Estados -->
     <string name="permission_title">Acceso a tu biblioteca local</string>

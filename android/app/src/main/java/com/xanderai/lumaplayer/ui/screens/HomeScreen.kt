@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -157,7 +158,8 @@ fun HomeScreen(
     onOpenHomeLayoutCustomizer: () -> Unit = {},
     onOpenQuickActionsCustomizer: () -> Unit = {},
     onNavigateStudio: () -> Unit = {},
-    studioRecentCount: Int = 0
+    studioRecentCount: Int = 0,
+    onOpenDrawer: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -246,6 +248,22 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenDrawer != null) {
+                        IconButton(
+                            onClick = {
+                                haptics.tick()
+                                onOpenDrawer()
+                            },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Abrir menú lateral",
+                                tint = palette.textPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
                     LumaLogoMark(size = 34.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
@@ -309,6 +327,23 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenDrawer != null) {
+                        IconButton(
+                            onClick = {
+                                haptics.tick()
+                                onOpenDrawer()
+                            },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Abrir menú lateral",
+                                tint = headerIconTint,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
                     LumaLogoMark(size = 32.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(

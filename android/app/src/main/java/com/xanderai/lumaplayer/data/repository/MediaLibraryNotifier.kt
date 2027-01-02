@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.xanderai.lumaplayer.MainActivity
 import com.xanderai.lumaplayer.R
 import com.xanderai.lumaplayer.data.model.AudioTrack
+import com.xanderai.lumaplayer.data.model.ListeningStatsSummary
 import com.xanderai.lumaplayer.data.model.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,6 +29,8 @@ class MediaLibraryNotifier(private val context: Context) {
 
     companion object {
         const val CHANNEL_ID_NEW_MEDIA = "aureo_new_media_channel"
+        const val CHANNEL_ID_MUSICAL_PROMPTS = "aureo_musical_prompts_channel"
+        const val CHANNEL_ID_WEEKLY_RECAP = "aureo_weekly_recap_channel"
         const val EXTRA_TARGET_TAB = "aureo_extra_target_tab"
         const val TAB_MUSIC = "music"
         const val TAB_VIDEOS = "videos"
@@ -37,10 +40,18 @@ class MediaLibraryNotifier(private val context: Context) {
         private const val KEY_VIDEO_BASELINE_READY = "video_baseline_ready"
         private const val KEY_KNOWN_AUDIO_IDS = "known_audio_ids"
         private const val KEY_KNOWN_VIDEO_IDS = "known_video_ids"
+        private const val KEY_LAST_PROMPT_TS = "last_musical_prompt_ts"
+        private const val KEY_LAST_PROMPT_INDEX = "last_musical_prompt_idx"
+        private const val KEY_LAST_RECAP_TS = "last_weekly_recap_ts"
 
         private const val NOTIFICATION_ID_NEW_AUDIO = 4101
         private const val NOTIFICATION_ID_NEW_VIDEO = 4102
         private const val NOTIFICATION_ID_NEW_MIXED = 4103
+        private const val NOTIFICATION_ID_MUSICAL_PROMPT = 4201
+        private const val NOTIFICATION_ID_WEEKLY_RECAP = 4202
+
+        private const val PROMPT_MIN_INTERVAL_MS = 48L * 60L * 60L * 1000L // max 1 every 48h
+        private const val RECAP_MIN_INTERVAL_MS = 6L * 24L * 60L * 60L * 1000L // max 1 every 6d
 
         private const val MAX_PREVIEW_WIDTH = 512
         private const val MAX_PREVIEW_HEIGHT = 320
@@ -54,17 +65,151 @@ class MediaLibraryNotifier(private val context: Context) {
     fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID_NEW_MEDIA) != null) return
-            val channel = NotificationChannel(
-                CHANNEL_ID_NEW_MEDIA,
-                context.getString(R.string.notification_new_media_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = context.getString(R.string.notification_new_media_channel_desc)
-                setShowBadge(true)
+            if (manager.getNotificationChannel(CHANNEL_ID_NEW_MEDIA) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID_NEW_MEDIA,
+                        context.getString(R.string.notification_new_media_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = context.getString(R.string.notification_new_media_channel_desc)
+                        setShowBadge(true)
+                    }
+                )
             }
-            manager.createNotificationChannel(channel)
+            if (manager.getNotificationChannel(CHANNEL_ID_MUSICAL_PROMPTS) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID_MUSICAL_PROMPTS,
+                        context.getString(R.string.notification_prompts_channel_name),
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = context.getString(R.string.notification_prompts_channel_desc)
+                        setShowBadge(false)
+                    }
+                )
+            }
+            if (manager.getNotificationChannel(CHANNEL_ID_WEEKLY_RECAP) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID_WEEKLY_RECAP,
+                        context.getString(R.string.notification_recap_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = context.getString(R.string.notification_recap_channel_desc)
+                        setShowBadge(true)
+                    }
+                )
+            }
         }
+    }
+
+    /**
+     * Posts a calm, non-spammy local listening prompt if permitted and not sent recently.
+     */
+    fun postMusicalPromptIfDue(
+        recentTrack: AudioTrack?,
+        totalTracks: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (totalTracks <= 0) return false
+        if (!canPostNotifications()) return false
+        val lastTs = prefs.getLong(KEY_LAST_PROMPT_TS, 0L)
+        if (nowMs - lastTs < PROMPT_MIN_INTERVAL_MS) return false
+
+        ensureChannel()
+        val prevIdx = prefs.getInt(KEY_LAST_PROMPT_INDEX, -1)
+        val candidates = buildList {
+            if (recentTrack != null) {
+                add("¿Retomamos tu música?" to "Hace un momento sonó «${recentTrack.title}». Tu biblioteca te espera.")
+            }
+            add("Un buen momento para escuchar" to "Tienes $totalTracks canciones locales listas para sonar sin conexión.")
+            add("Redescubre tus favoritos" to "Vuelve a darle play a las canciones que más disfrutas en Aureo Player.")
+            add("Música local, cero distracciones" to "Reproduce tu colección o arma una cola personalizada cuando quieras.")
+        }
+        val nextIdx = (prevIdx + 1) % candidates.size
+        val (title, body) = candidates[nextIdx]
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID_MUSICAL_PROMPTS)
+            .setSmallIcon(R.drawable.ic_notification_aureo)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSubText("Aureo Player")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenTabPendingIntent(TAB_MUSIC, NOTIFICATION_ID_MUSICAL_PROMPT))
+
+        notifySafely(NOTIFICATION_ID_MUSICAL_PROMPT, builder)
+        prefs.edit()
+            .putLong(KEY_LAST_PROMPT_TS, nowMs)
+            .putInt(KEY_LAST_PROMPT_INDEX, nextIdx)
+            .apply()
+        return true
+    }
+
+    /**
+     * Posts a strictly real weekly listening recap computed from local play events.
+     * Skips cleanly if there is no local listening activity during the last 7 days.
+     */
+    fun postWeeklyRecapIfDue(
+        weeklySummary: ListeningStatsSummary,
+        previousWeekListenMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (weeklySummary.totalLocalPlays <= 0 || weeklySummary.totalLocalListenMs <= 0L) return false
+        if (!canPostNotifications()) return false
+        val lastTs = prefs.getLong(KEY_LAST_RECAP_TS, 0L)
+        if (nowMs - lastTs < RECAP_MIN_INTERVAL_MS) return false
+
+        ensureChannel()
+        val minutes = (weeklySummary.totalLocalListenMs / 60_000L).coerceAtLeast(1L)
+        val topTrack = weeklySummary.topTracks.firstOrNull()
+        val topArtist = weeklySummary.topArtists.firstOrNull()
+
+        val trendLine = when {
+            previousWeekListenMs <= 0L -> null
+            weeklySummary.totalLocalListenMs > previousWeekListenMs -> {
+                val pct = (((weeklySummary.totalLocalListenMs - previousWeekListenMs).toFloat() / previousWeekListenMs) * 100f).toInt()
+                if (pct >= 5) "+$pct% respecto a la semana anterior" else null
+            }
+            weeklySummary.totalLocalListenMs < previousWeekListenMs -> {
+                val pct = (((previousWeekListenMs - weeklySummary.totalLocalListenMs).toFloat() / previousWeekListenMs) * 100f).toInt()
+                if (pct >= 5) "-$pct% respecto a la semana anterior" else null
+            }
+            else -> null
+        }
+
+        val summaryTitle = "Tu semana en Aureo Player"
+        val headline = "$minutes min escuchados · ${weeklySummary.totalLocalPlays} reproducciones"
+
+        val inbox = NotificationCompat.InboxStyle()
+            .setBigContentTitle(summaryTitle)
+            .addLine(headline)
+        topTrack?.let {
+            inbox.addLine("Top canción: ${it.track.title} (${it.playCount}×)")
+        }
+        topArtist?.let {
+            inbox.addLine("Top artista: ${it.artist} (${it.playCount}×)")
+        }
+        if (trendLine != null) {
+            inbox.addLine(trendLine)
+        }
+        inbox.setSummaryText("Estadísticas 100% locales")
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID_WEEKLY_RECAP)
+            .setSmallIcon(R.drawable.ic_notification_aureo)
+            .setContentTitle(summaryTitle)
+            .setContentText(headline)
+            .setSubText("Resumen semanal")
+            .setStyle(inbox)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenTabPendingIntent(TAB_MUSIC, NOTIFICATION_ID_WEEKLY_RECAP))
+
+        notifySafely(NOTIFICATION_ID_WEEKLY_RECAP, builder)
+        prefs.edit().putLong(KEY_LAST_RECAP_TS, nowMs).apply()
+        return true
     }
 
     suspend fun processScanAndNotifyIfEnabled(

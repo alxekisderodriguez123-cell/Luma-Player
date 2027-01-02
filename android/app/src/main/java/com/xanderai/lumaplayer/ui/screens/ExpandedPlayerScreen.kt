@@ -132,11 +132,13 @@ import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.RepeatMode
 import com.xanderai.lumaplayer.data.repository.MediaShareHelper
 import com.xanderai.lumaplayer.ui.components.ArtworkThumbnail
+import com.xanderai.lumaplayer.ui.components.AureoGlassDialogSurface
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaRgbGlowBorder
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import com.xanderai.lumaplayer.ui.theme.defaultDynamicPaletteFor
@@ -1215,40 +1217,81 @@ fun SleepTimerDialog(
     onSelectMinutes: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Temporizador de apagado") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val palette = LocalLumaPalette.current
+    val goldAccent = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
+    Dialog(onDismissRequest = onDismiss) {
+        AureoGlassDialogSurface(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Temporizador de apagado",
+                    color = goldAccent,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 if (active) {
-                    Text("Tiempo restante: ${formatDuration(remainingSeconds * 1000L)}")
+                    Text(
+                        text = "Tiempo restante: ${formatDuration(remainingSeconds * 1000L)}",
+                        color = palette.textSecondary,
+                        fontSize = 13.sp
+                    )
                 }
+                Spacer(modifier = Modifier.height(2.dp))
                 listOf(10, 15, 30, 45, 60).forEach { mins ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (palette.isDark) Color.White.copy(alpha = 0.06f)
+                                else palette.glassSurface
+                            )
+                            .border(
+                                0.8.dp,
+                                if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.24f)
+                                else palette.glassSubtleBorder,
+                                RoundedCornerShape(12.dp)
+                            )
                             .clickable { onSelectMinutes(mins) }
-                            .padding(10.dp)
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("$mins minutos", fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "$mins minutos",
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Activar",
+                            color = goldAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    if (active) {
+                        TextButton(onClick = { onSelectMinutes(0) }) {
+                            Text("Desactivar", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Cerrar", color = palette.textSecondary)
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (active) {
-                TextButton(onClick = { onSelectMinutes(0) }) {
-                    Text("Desactivar")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cerrar")
-            }
         }
-    )
+    }
 }
 
 @Composable

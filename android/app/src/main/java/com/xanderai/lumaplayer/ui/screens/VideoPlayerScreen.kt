@@ -41,6 +41,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
@@ -145,7 +146,8 @@ fun VideoPlayerScreen(
     onEnterPip: () -> Unit = {},
     continueAudioInBackground: Boolean = false,
     onPauseAndBack: () -> Unit = onBack,
-    onEditInStudio: (() -> Unit)? = null
+    onEditInStudio: (() -> Unit)? = null,
+    onConvertToMp3: (() -> Unit)? = null
 ) {
     val palette = LocalLumaPalette.current
     val effects = LocalLumaEffects.current
@@ -960,6 +962,20 @@ fun VideoPlayerScreen(
                                     latestOnSaveVideoPosition()
                                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                                     onEditInStudio()
+                                }
+                            )
+                        }
+                        if (onConvertToMp3 != null) {
+                            VideoControlChip(
+                                icon = Icons.Rounded.AudioFile,
+                                label = "MP4 a MP3",
+                                accentColor = AureoGoldLight,
+                                highlighted = true,
+                                onClick = {
+                                    haptics.impact()
+                                    latestOnSaveVideoPosition()
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                    onConvertToMp3()
                                 }
                             )
                         }

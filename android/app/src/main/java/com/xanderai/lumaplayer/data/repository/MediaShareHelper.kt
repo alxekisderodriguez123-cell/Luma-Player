@@ -32,6 +32,44 @@ object MediaShareHelper {
         )
     }
 
+    fun shareAudioTracks(context: Context, tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        if (tracks.size == 1) {
+            shareAudioTrack(context, tracks.first())
+            return
+        }
+        val uris = ArrayList<Uri>(tracks.size)
+        var clipData: ClipData? = null
+        tracks.forEach { track ->
+            val shareUri = resolveShareableUri(context, track.contentUri, track.filePath)
+            uris.add(shareUri)
+            if (clipData == null) {
+                clipData = ClipData.newRawUri(track.title, shareUri)
+            } else {
+                clipData?.addItem(ClipData.Item(shareUri))
+            }
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "audio/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_SUBJECT, "${tracks.size} canciones de Aureo Player")
+            putExtra(Intent.EXTRA_TEXT, tracks.take(5).joinToString(", ") { it.title })
+            this.clipData = clipData
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Compartir ${tracks.size} canciones").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        runCatching {
+            context.startActivity(chooser)
+        }.onFailure {
+            Toast.makeText(context, "No se encontró ninguna aplicación para compartir estos archivos.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun shareAudioUri(
         context: Context,
         contentUri: Uri?,
