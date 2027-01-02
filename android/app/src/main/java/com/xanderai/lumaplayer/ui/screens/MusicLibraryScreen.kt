@@ -131,6 +131,7 @@ import com.xanderai.lumaplayer.ui.components.MiniEqualizerIndicator
 import com.xanderai.lumaplayer.ui.components.PinchZoomOverlayBadge
 import com.xanderai.lumaplayer.ui.components.YouTubeFallbackConfirmDialog
 import com.xanderai.lumaplayer.ui.components.YouTubeLogoBadge
+import com.xanderai.lumaplayer.ui.components.aureoHeaderGlow
 import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaPinchToZoom
 import com.xanderai.lumaplayer.ui.components.lumaRgbGlowBorder
@@ -146,6 +147,7 @@ import com.xanderai.lumaplayer.ui.components.verticalStackOverlapSpacing
 import com.xanderai.lumaplayer.ui.components.verticalStackZIndex
 import com.xanderai.lumaplayer.ui.components.verticalWheel3DEffect
 import com.xanderai.lumaplayer.ui.components.verticalWheelZIndex
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.io.File
@@ -481,7 +483,7 @@ fun MusicLibraryScreen(
             onShareTrack = handleShareTrack
         )
     } else {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().aureoHeaderGlow(heightDp = 240f, intensity = 0.96f)) {
         // Accessible Header with guaranteed prominent Search button
         Row(
             modifier = Modifier
@@ -508,7 +510,7 @@ fun MusicLibraryScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (effectiveFavOnly) "Favoritos" else "Biblioteca",
-                    color = palette.textPrimary,
+                    color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -547,7 +549,7 @@ fun MusicLibraryScreen(
                 Icon(
                     imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
                     contentDescription = if (searchOpen) "Cerrar búsqueda" else "Buscar en biblioteca",
-                    tint = if (searchOpen) resolvedAccent else palette.textPrimary,
+                    tint = if (searchOpen) resolvedAccent else if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -562,7 +564,7 @@ fun MusicLibraryScreen(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Actualizar biblioteca",
-                    tint = palette.textPrimary,
+                    tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -872,11 +874,11 @@ fun MusicLibraryScreen(
                 val tabPillBrush = remember(palette.isDark, palette.accentPrimary, palette.accentSecondary) {
                     if (palette.isDark) {
                         Brush.horizontalGradient(
-                            listOf(Color(0xFF72D9C7), Color(0xFF54BFA8))
+                            listOf(AureoPalette.GoldLight, AureoPalette.GoldRich)
                         )
                     } else {
                         Brush.horizontalGradient(
-                            listOf(palette.accentPrimary, palette.accentSecondary.copy(alpha = 0.9f))
+                            listOf(AureoPalette.GoldRich, AureoPalette.GoldLight)
                         )
                     }
                 }
@@ -892,8 +894,7 @@ fun MusicLibraryScreen(
                     tabLabels.forEachIndexed { idx, label ->
                         val active = selectedTab == idx
                         val textColor = when {
-                            active && palette.isDark -> Color(0xFF06211D)
-                            active -> Color.White
+                            active -> AureoPalette.Obsidian
                             else -> palette.textSecondary
                         }
                         Box(
@@ -3002,7 +3003,7 @@ private fun TrackRow(
         label = "track_row_vpad"
     )
 
-    val rowAccent = if (palette.isDark) Color(0xFF4EC2F6) else activeAccent
+    val rowAccent = if (palette.isDark) AureoPalette.GoldLight else activeAccent
     val elevateCard = isCurrentTrack || isTempHighlighted || isDragging || (selectionMode && isSelected)
 
     val rowContent: @Composable () -> Unit = {
@@ -3232,7 +3233,7 @@ private fun TrackRow(
                 if (palette.isDark) palette.glassSurfaceStrong.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.78f)
             }
             val bottom = if (isDragging) {
-                if (palette.isDark) Color(0xFF0E202B).copy(alpha = 0.84f) else palette.glassSurface.copy(alpha = 0.88f)
+                if (palette.isDark) Color(0xFF1A160D).copy(alpha = 0.84f) else palette.glassSurface.copy(alpha = 0.88f)
             } else {
                 if (palette.isDark) palette.glassSurface.copy(alpha = 0.44f) else palette.glassSurface.copy(alpha = 0.62f)
             }

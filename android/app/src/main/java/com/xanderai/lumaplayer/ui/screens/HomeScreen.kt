@@ -95,12 +95,14 @@ import com.xanderai.lumaplayer.ui.components.ArtworkThumbnail
 import com.xanderai.lumaplayer.ui.components.CoverFlowCarousel
 import com.xanderai.lumaplayer.ui.components.DragPositionBadge
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
+import com.xanderai.lumaplayer.ui.components.LiquidGlassProfiles
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.LumaLogoMark
 import com.xanderai.lumaplayer.ui.components.MediaPermissionExplanatoryView
 import com.xanderai.lumaplayer.ui.components.MiniEqualizerIndicator
 import com.xanderai.lumaplayer.ui.components.MissingMediaCategoryBanner
 import com.xanderai.lumaplayer.ui.components.YouTubeLogoBadge
+import com.xanderai.lumaplayer.ui.components.aureoHeaderGlow
 import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaRgbGlowBorder
 import com.xanderai.lumaplayer.ui.components.rememberLazyListDragReorderState
@@ -108,6 +110,7 @@ import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
 import com.xanderai.lumaplayer.ui.components.rememberVerticalWheelCenteredIndex
 import com.xanderai.lumaplayer.ui.components.verticalWheel3DEffect
 import com.xanderai.lumaplayer.ui.components.verticalWheelZIndex
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 
@@ -282,9 +285,14 @@ fun HomeScreen(
         return
     }
 
-    val homeAccent = if (palette.isDark) Color(0xFF4EC2F6) else palette.accentPrimary
+    val homeAccent = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
+    val headerIconTint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .aureoHeaderGlow(heightDp = 280f, intensity = 1.05f)
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -305,7 +313,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Aureo Player",
-                        color = palette.textPrimary,
+                        color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
                         fontSize = 21.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.3).sp
@@ -322,7 +330,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = "Personalizar Inicio",
-                            tint = palette.textSecondary,
+                            tint = headerIconTint,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -336,7 +344,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Buscar",
-                            tint = palette.textPrimary,
+                            tint = headerIconTint,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -350,7 +358,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Configuración",
-                            tint = palette.textPrimary,
+                            tint = headerIconTint,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -389,20 +397,27 @@ fun HomeScreen(
                         contentType = { "shortcut_pill" }
                     ) { (label, icon, action) ->
                         val pillBg = if (palette.isDark) {
-                            Color.White.copy(alpha = 0.07f)
+                            Color(0xFF17140E).copy(alpha = 0.62f)
                         } else {
                             Color.White.copy(alpha = 0.62f)
                         }
                         val pillBorder = if (palette.isDark) {
-                            Color.White.copy(alpha = 0.14f)
+                            Brush.horizontalGradient(
+                                listOf(
+                                    AureoPalette.GoldLight.copy(alpha = 0.28f),
+                                    Color.White.copy(alpha = 0.14f)
+                                )
+                            )
                         } else {
-                            palette.glassSubtleBorder
+                            Brush.horizontalGradient(
+                                listOf(palette.glassSubtleBorder, palette.glassSubtleBorder)
+                            )
                         }
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(pillBg)
-                                .border(1.dp, pillBorder, CircleShape)
+                                .border(0.9.dp, pillBorder, CircleShape)
                                 .clickable {
                                     haptics.tick()
                                     action()
@@ -413,7 +428,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = label,
-                                tint = palette.textSecondary,
+                                tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -501,7 +516,16 @@ fun HomeScreen(
                         alphaMultiplier = if (playbackState.isPlaying) 0.98f else 0.48f
                     ),
                 cornerRadius = 22.dp,
-                strong = true,
+                strong = false,
+                tier = LumaGlassTier.CARD,
+                opticalProfile = LiquidGlassProfiles.OPTICAL.copy(
+                    refractionStrength = 0.80f,
+                    blurScale = 0.68f,
+                    surfaceOpacity = 0.56f,
+                    reflectionIntensity = 0.85f,
+                    lightingIntensity = 0.82f
+                ),
+                ambientTintColor = AureoPalette.GoldRich,
                 onClick = {
                     if (playbackState.currentMediaId != null) {
                         onOpenPlayer()
@@ -555,12 +579,13 @@ fun HomeScreen(
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(
-                                if (palette.isDark) Color.White.copy(alpha = 0.14f)
+                                if (palette.isDark) AureoPalette.GoldRich.copy(alpha = 0.18f)
                                 else Color.White.copy(alpha = 0.72f)
                             )
                             .border(
                                 width = 1.dp,
-                                color = Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.75f),
+                                color = if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.50f)
+                                else Color.White.copy(alpha = 0.75f),
                                 shape = CircleShape
                             )
                             .clickable {
@@ -1250,6 +1275,7 @@ private fun SectionHeader(
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
+        val actionColor = if (palette.isDark) AureoPalette.GoldSoft else palette.textSecondary
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
@@ -1259,14 +1285,14 @@ private fun SectionHeader(
         ) {
             Text(
                 text = actionLabel,
-                color = palette.textSecondary,
+                color = actionColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = palette.textSecondary,
+                tint = actionColor,
                 modifier = Modifier.size(16.dp)
             )
         }

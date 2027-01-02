@@ -66,7 +66,7 @@ enum class SettingsCategory(
         title = "Personalización",
         description = "Temas, cristal, estilos de reproducción, 3D e Inicio",
         icon = Icons.Rounded.Brush,
-        accentHex = 0xFF4EC2F6,
+        accentHex = 0xFFF0CB80,
         glowRight = false
     ),
     BACKGROUNDS(
@@ -90,7 +90,7 @@ enum class SettingsCategory(
         title = "Biblioteca",
         description = "Escanear carpetas, duplicados, etiquetas y estadísticas",
         icon = Icons.Rounded.Folder,
-        accentHex = 0xFF4EC2F6,
+        accentHex = 0xFFF0CB80,
         glowRight = true
     ),
     PROFILES(
@@ -115,23 +115,21 @@ internal fun SettingsCategoryCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLumaPalette.current
-    val accent = if (palette.isDark) Color(category.accentHex) else {
-        if (category.accentHex == 0xFF4EC2F6) palette.accentSecondary else palette.accentPrimary
-    }
+    val accent = if (palette.isDark) Color(category.accentHex) else palette.accentPrimary
     val shape = RoundedCornerShape(18.dp)
 
     val containerBrush = if (palette.isDark) {
         if (category.glowRight) {
             Brush.horizontalGradient(
-                0.00f to Color(0xFF101821).copy(alpha = 0.88f),
-                0.68f to Color(0xFF131D27).copy(alpha = 0.86f),
-                1.00f to accent.copy(alpha = 0.22f)
+                0.00f to Color(0xFF101013).copy(alpha = 0.86f),
+                0.68f to Color(0xFF151412).copy(alpha = 0.84f),
+                1.00f to accent.copy(alpha = 0.20f)
             )
         } else {
             Brush.horizontalGradient(
-                0.00f to accent.copy(alpha = 0.20f),
-                0.32f to Color(0xFF131D27).copy(alpha = 0.86f),
-                1.00f to Color(0xFF101821).copy(alpha = 0.88f)
+                0.00f to accent.copy(alpha = 0.18f),
+                0.32f to Color(0xFF151412).copy(alpha = 0.84f),
+                1.00f to Color(0xFF101013).copy(alpha = 0.86f)
             )
         }
     } else {

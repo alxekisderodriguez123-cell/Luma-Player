@@ -71,6 +71,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -96,7 +98,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -119,11 +123,14 @@ import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.RepeatMode
 import com.xanderai.lumaplayer.ui.components.ArtworkThumbnail
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
+import com.xanderai.lumaplayer.ui.components.LiquidGlassProfiles
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
 import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaRgbGlowBorder
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.theme.LocalLumaBackdropLayer
+import com.xanderai.lumaplayer.ui.theme.LocalLumaContentLayer
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.util.Locale
@@ -291,16 +298,41 @@ internal fun NowPlayingStyleStage(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        NowPlayingCoverBackdrop(
-            artUri = playbackState.currentArtUri,
-            title = playbackState.currentTitle,
-            primaryColor = dynPrimary,
-            secondaryColor = dynSecondary,
-            hasArtwork = activeDynamic.hasArtwork,
-            isImmersiveStyle = style == NowPlayingStyle.IMMERSIVE_FULL_COVER
-        )
+    val playerBackdropLayer = rememberGraphicsLayer()
+    val recordPlayerBackdrop = style == NowPlayingStyle.FLOATING_GLASS_CARD &&
+        effects.effectiveGlassMode != LiquidGlassMode.OFF &&
+        effects.effectiveGlassMode != LiquidGlassMode.LIGHT &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (recordPlayerBackdrop) {
+                        Modifier.drawWithContent {
+                            playerBackdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(playerBackdropLayer)
+                        }
+                    } else Modifier
+                )
+        ) {
+            NowPlayingCoverBackdrop(
+                artUri = playbackState.currentArtUri,
+                title = playbackState.currentTitle,
+                primaryColor = dynPrimary,
+                secondaryColor = dynSecondary,
+                hasArtwork = activeDynamic.hasArtwork,
+                isImmersiveStyle = style == NowPlayingStyle.IMMERSIVE_FULL_COVER
+            )
+        }
+
+        CompositionLocalProvider(
+            LocalLumaBackdropLayer provides if (recordPlayerBackdrop) playerBackdropLayer else LocalLumaBackdropLayer.current,
+            LocalLumaContentLayer provides if (recordPlayerBackdrop) playerBackdropLayer else LocalLumaContentLayer.current
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -439,6 +471,7 @@ internal fun NowPlayingStyleStage(
                     topBarContent = { topBarContent(false) }
                 )
             }
+        }
         }
         }
     }
@@ -1666,25 +1699,23 @@ private fun FloatingGlassCardLayout(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Main Floating Liquid Glass Panel showing active backdrop cleanly around it
+        // Main Floating Liquid Glass Panel refracting the live dynamic album-art backdrop behind it
         LiquidGlassCard(
             cornerRadius = 28.dp,
-            strong = true,
+            strong = false,
             tier = LumaGlassTier.MODAL,
+            opticalProfile = LiquidGlassProfiles.OPTICAL.copy(
+                refractionStrength = 0.90f,
+                blurScale = 0.72f,
+                surfaceOpacity = 0.50f,
+                reflectionIntensity = 0.88f,
+                lightingIntensity = 0.90f
+            ),
+            useContentBackdrop = false,
+            ambientTintColor = goldPrimary,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .border(
-                    width = 1.2.dp,
-                    brush = Brush.linearGradient(
-                        listOf(
-                            goldPrimary.copy(alpha = 0.45f),
-                            Color.White.copy(alpha = 0.24f),
-                            goldSecondary.copy(alpha = 0.36f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(28.dp)
-                )
         ) {
             Column(
                 modifier = Modifier

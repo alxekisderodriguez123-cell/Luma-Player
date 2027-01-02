@@ -100,9 +100,11 @@ import com.xanderai.lumaplayer.ui.components.ArtworkThumbnail
 import com.xanderai.lumaplayer.ui.components.CoverFlowCarousel
 import com.xanderai.lumaplayer.ui.components.DragPositionBadge
 import com.xanderai.lumaplayer.ui.components.LiquidGlassCard
+import com.xanderai.lumaplayer.ui.components.LiquidGlassProfiles
 import com.xanderai.lumaplayer.ui.components.LumaGlassTier
 import com.xanderai.lumaplayer.ui.components.MiniEqualizerIndicator
 import com.xanderai.lumaplayer.ui.components.PinchZoomOverlayBadge
+import com.xanderai.lumaplayer.ui.components.aureoHeaderGlow
 import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaPinchToZoom
 import com.xanderai.lumaplayer.ui.components.pinchZoomSurfaceTransform
@@ -117,6 +119,7 @@ import com.xanderai.lumaplayer.ui.components.verticalStackOverlapSpacing
 import com.xanderai.lumaplayer.ui.components.verticalStackZIndex
 import com.xanderai.lumaplayer.ui.components.verticalWheel3DEffect
 import com.xanderai.lumaplayer.ui.components.verticalWheelZIndex
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import kotlinx.coroutines.delay
@@ -691,7 +694,7 @@ fun PlaylistsScreen(
         }
     } else {
         val featuredPlaylists = remember(draggablePlaylists) { draggablePlaylists.take(8) }
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().aureoHeaderGlow(heightDp = 280f, intensity = 1.0f)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -701,7 +704,7 @@ fun PlaylistsScreen(
             ) {
                 Text(
                     text = "Playlists",
-                    color = palette.textPrimary,
+                    color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -709,10 +712,18 @@ fun PlaylistsScreen(
                     IconButton(onClick = {
                         importLauncher.launch(arrayOf("application/json", "audio/x-mpegurl", "text/plain", "*/*"))
                     }) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = "Importar playlist", tint = palette.textPrimary)
+                        Icon(
+                            Icons.Rounded.UploadFile,
+                            contentDescription = "Importar playlist",
+                            tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary
+                        )
                     }
                     IconButton(onClick = { showCreateDialog = true }) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Crear playlist", tint = palette.textPrimary)
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Crear playlist",
+                            tint = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary
+                        )
                     }
                 }
             }
@@ -725,17 +736,27 @@ fun PlaylistsScreen(
                             .padding(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        LiquidGlassCard(cornerRadius = 24.dp) {
+                        LiquidGlassCard(
+                            cornerRadius = 26.dp,
+                            tier = LumaGlassTier.MODAL,
+                            opticalProfile = LiquidGlassProfiles.OPTICAL.copy(
+                                refractionStrength = 0.80f,
+                                blurScale = 0.70f,
+                                surfaceOpacity = 0.56f
+                            ),
+                            useContentBackdrop = false,
+                            ambientTintColor = AureoPalette.GoldRich
+                        ) {
                             Column(
-                                modifier = Modifier.padding(24.dp),
+                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 30.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.QueueMusic,
                                     contentDescription = null,
-                                    tint = palette.accentSecondary,
-                                    modifier = Modifier.size(38.dp)
+                                    tint = if (palette.isDark) AureoPalette.GoldLight else palette.accentSecondary,
+                                    modifier = Modifier.size(40.dp)
                                 )
                                 Text(
                                     text = "Aún no tienes playlists",

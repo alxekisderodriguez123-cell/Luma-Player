@@ -40,10 +40,12 @@ object AureoPalette {
     val GoldLight = Color(0xFFF5D38A)
     val GoldRich = Color(0xFFD99838)
     val GoldSoft = Color(0xFFE0C285)
+    val GoldAmbient = Color(0xFF9C7228)
+    val GoldDeepSurface = Color(0xFF1A150B)
     val Silver = Color(0xFFE2E8F0)
     val Cyan = Color(0xFF4EC2F6)
     val CyanDeep = Color(0xFF38A8E8)
-    val ActivePillDark = Color(0xFF142438)
+    val ActivePillDark = Color(0xFF1E1A11)
     val GoogleBlue = Color(0xFF4285F4)
     val GoogleRed = Color(0xFFEA4335)
     val GoogleYellow = Color(0xFFFBBC05)
@@ -218,22 +220,22 @@ fun buildLumaPalette(
             glassBlurLevel = glassBlurLevel,
             animationsEnabled = animationsEnabled,
             lightingEffectsEnabled = lightingEffectsEnabled,
-            backgroundTop = Color(0xFF06080D),
-            backgroundMid = Color(0xFF0B0F17),
-            backgroundBottom = Color(0xFF04060A),
-            glassSurface = Color(0xFF141923).copy(alpha = baseAlpha),
-            glassSurfaceStrong = Color(0xFF1A202D).copy(alpha = strongAlpha),
-            glassHighlightBorder = Color(0x4AEBF2FA),
-            glassSubtleBorder = Color(0x22FFFFFF),
-            textPrimary = Color(0xFFF6F8FC),
-            textSecondary = Color(0xFFC1CBD8),
-            textMuted = Color(0xFF8390A3),
+            backgroundTop = Color(0xFF070709),
+            backgroundMid = Color(0xFF0C0C10),
+            backgroundBottom = Color(0xFF050507),
+            glassSurface = Color(0xFF141418).copy(alpha = baseAlpha),
+            glassSurfaceStrong = Color(0xFF1C1B1E).copy(alpha = strongAlpha),
+            glassHighlightBorder = Color(0x52F5DFB0),
+            glassSubtleBorder = Color(0x20FFFFFF),
+            textPrimary = Color(0xFFF7F7FA),
+            textSecondary = Color(0xFFC5C7D0),
+            textMuted = Color(0xFF888A94),
             accentPrimary = accentPrimary,
             accentSecondary = accentSecondary,
-            accentGlow = accentPrimary.copy(alpha = 0.30f),
-            orbOne = Color(0xFF1B4B7A).copy(alpha = 0.24f),
-            orbTwo = Color(0xFF6B4C20).copy(alpha = 0.18f),
-            navSurface = Color(0xFF070A10).copy(alpha = (0.68f + opacityScale * 0.20f).coerceIn(0.64f, 0.92f)),
+            accentGlow = AureoPalette.GoldRich.copy(alpha = 0.24f),
+            orbOne = Color(0xFF5A4016).copy(alpha = 0.22f),
+            orbTwo = Color(0xFF2B2418).copy(alpha = 0.20f),
+            navSurface = Color(0xFF08080A).copy(alpha = (0.58f + opacityScale * 0.22f).coerceIn(0.56f, 0.88f)),
             danger = Color(0xFFFF6B8A)
         )
     } else {

@@ -80,7 +80,9 @@ import com.xanderai.lumaplayer.data.preferences.AppSettings
 import com.xanderai.lumaplayer.data.preferences.ConfigurationProfile
 import com.xanderai.lumaplayer.data.repository.ScanSummary
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
+import com.xanderai.lumaplayer.ui.components.aureoHeaderGlow
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import java.io.File
 import kotlinx.coroutines.delay
@@ -298,7 +300,7 @@ fun SettingsScreen(
         if (uri != null) onPickCustomBackground(uri)
     }
 
-    val settingsAccent = if (palette.isDark) Color(0xFF4EC2F6) else palette.accentPrimary
+    val settingsAccent = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
     val subtleDividerColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassSubtleBorder.copy(alpha = 0.55f)
     val pillContainerBg = if (palette.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.54f)
     val pillContainerBorder = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSubtleBorder
@@ -561,6 +563,7 @@ private fun SettingsHubContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .aureoHeaderGlow(heightDp = 260f, intensity = 0.96f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .padding(bottom = 148.dp),
@@ -585,14 +588,14 @@ private fun SettingsHubContent(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Volver",
-                    tint = palette.textPrimary,
+                    tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
                     modifier = Modifier.size(24.dp)
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Configuraciones",
-                color = palette.textPrimary,
+                color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
                 fontSize = 23.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.3).sp,
@@ -615,7 +618,7 @@ private fun SettingsHubContent(
                 Icon(
                     imageVector = if (searchExpanded || searchQuery.isNotBlank()) Icons.Rounded.Close else Icons.Rounded.Search,
                     contentDescription = "Buscar configuración",
-                    tint = if (searchExpanded || searchQuery.isNotBlank()) settingsAccent else palette.textPrimary,
+                    tint = if (searchExpanded || searchQuery.isNotBlank()) settingsAccent else if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary,
                     modifier = Modifier.size(23.dp)
                 )
             }

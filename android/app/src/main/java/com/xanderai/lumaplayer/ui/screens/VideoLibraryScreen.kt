@@ -96,6 +96,7 @@ import com.xanderai.lumaplayer.ui.components.MediaPermissionExplanatoryView
 import com.xanderai.lumaplayer.ui.components.PinchZoomOverlayBadge
 import com.xanderai.lumaplayer.ui.components.YouTubeFallbackConfirmDialog
 import com.xanderai.lumaplayer.ui.components.YouTubeLogoBadge
+import com.xanderai.lumaplayer.ui.components.aureoHeaderGlow
 import com.xanderai.lumaplayer.ui.components.formatDuration
 import com.xanderai.lumaplayer.ui.components.lumaPinchToZoom
 import com.xanderai.lumaplayer.ui.components.pinchZoomSurfaceTransform
@@ -110,6 +111,7 @@ import com.xanderai.lumaplayer.ui.components.verticalStackOverlapSpacing
 import com.xanderai.lumaplayer.ui.components.verticalStackZIndex
 import com.xanderai.lumaplayer.ui.components.verticalWheel3DEffect
 import com.xanderai.lumaplayer.ui.components.verticalWheelZIndex
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import kotlinx.coroutines.delay
@@ -206,7 +208,7 @@ fun VideoLibraryScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().aureoHeaderGlow(heightDp = 240f, intensity = 0.94f)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -217,7 +219,7 @@ fun VideoLibraryScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Vídeos",
-                    color = palette.textPrimary,
+                    color = if (palette.isDark) AureoPalette.GoldLight else palette.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -235,7 +237,11 @@ fun VideoLibraryScreen(
                     haptics.tick()
                     onRefresh()
                 }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Actualizar vídeos", tint = palette.textPrimary)
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Actualizar vídeos",
+                        tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary
+                    )
                 }
                 IconButton(onClick = {
                     haptics.tick()
@@ -245,7 +251,7 @@ fun VideoLibraryScreen(
                     Icon(
                         if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
                         contentDescription = "Buscar vídeos",
-                        tint = palette.textPrimary
+                        tint = if (palette.isDark) AureoPalette.GoldSoft else palette.textPrimary
                     )
                 }
             }
@@ -314,12 +320,17 @@ fun VideoLibraryScreen(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (active) palette.accentPrimary.copy(alpha = 0.24f)
-                                    else palette.glassSurface
+                                    if (active) {
+                                        if (palette.isDark) AureoPalette.GoldRich.copy(alpha = 0.22f)
+                                        else palette.accentPrimary.copy(alpha = 0.20f)
+                                    } else palette.glassSurface
                                 )
                                 .border(
-                                    width = if (active) 1.2.dp else 0.9.dp,
-                                    color = if (active) palette.accentSecondary.copy(alpha = 0.72f) else palette.glassSubtleBorder,
+                                    width = if (active) 1.15.dp else 0.9.dp,
+                                    color = if (active) {
+                                        if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.68f)
+                                        else palette.accentSecondary.copy(alpha = 0.72f)
+                                    } else palette.glassSubtleBorder,
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
@@ -336,7 +347,7 @@ fun VideoLibraryScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Folder,
                                         contentDescription = null,
-                                        tint = if (active) palette.accentSecondary else palette.textSecondary,
+                                        tint = if (active) (if (palette.isDark) AureoPalette.GoldLight else palette.accentSecondary) else palette.textSecondary,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
@@ -345,7 +356,7 @@ fun VideoLibraryScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Source,
                                         contentDescription = null,
-                                        tint = if (active) palette.accentSecondary else palette.textSecondary,
+                                        tint = if (active) (if (palette.isDark) AureoPalette.GoldLight else palette.accentSecondary) else palette.textSecondary,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
@@ -1022,7 +1033,16 @@ private fun VideoGridCard(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(palette.glassSurface)
+                        .background(
+                            if (palette.isDark) AureoPalette.GoldRich.copy(alpha = 0.16f)
+                            else palette.glassSurface
+                        )
+                        .border(
+                            width = 0.8.dp,
+                            color = if (palette.isDark) AureoPalette.GoldLight.copy(alpha = 0.36f)
+                            else palette.glassSubtleBorder,
+                            shape = CircleShape
+                        )
                         .clickable {
                             MediaShareHelper.shareVideo(context, video)
                         },
@@ -1031,7 +1051,7 @@ private fun VideoGridCard(
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = "Compartir vídeo",
-                        tint = palette.accentSecondary,
+                        tint = if (palette.isDark) AureoPalette.GoldLight else palette.accentSecondary,
                         modifier = Modifier.size(15.dp)
                     )
                 }
