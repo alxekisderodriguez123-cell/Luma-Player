@@ -9,7 +9,7 @@ import android.net.Uri
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import de.sciss.jump3r.mp3.Main
+import de.sciss.jump3r.Main
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream

@@ -62,13 +62,13 @@ class AureoMusicalNotificationWorker(
         val notifier = MediaLibraryNotifier(applicationContext)
         val nowMs = System.currentTimeMillis()
         val allTracks = app.repository.audioTracks.value.ifEmpty {
-            runCatching { app.scanner.scanAudio() }.getOrDefault(emptyList())
+            runCatching { app.scanner.scanAudioTracks() }.getOrDefault(emptyList())
         }
         val allEvents = runCatching { app.repository.playEventsFlow.first() }.getOrDefault(emptyList())
 
         if (settings.weeklyRecapEnabled && allEvents.isNotEmpty()) {
             val weeklySummary = ListeningStatsEngine.buildSummary(
-                period = StatsPeriod.DAYS_7,
+                period = StatsPeriod.WEEK,
                 allTracks = allTracks,
                 allEvents = allEvents,
                 nowMs = nowMs

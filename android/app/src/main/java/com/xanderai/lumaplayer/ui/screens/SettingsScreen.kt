@@ -457,6 +457,8 @@ fun SettingsScreen(
             onSetAutoBackupFrequency = onSetAutoBackupFrequency,
             onSetYouTubeFallbackMode = onSetYouTubeFallbackMode,
             onSetNotifications = onSetNotifications,
+            onSetMusicalPrompts = onSetMusicalPrompts,
+            onSetWeeklyRecap = onSetWeeklyRecap,
             onRequestNotificationPermission = onRequestNotificationPermission,
             onOpenAboutDialog = { showAboutDialog = true }
         )
@@ -866,6 +868,8 @@ private fun SettingsCategoryContent(
     onSetAutoBackupFrequency: (BackupFrequency) -> Unit,
     onSetYouTubeFallbackMode: (YouTubeFallbackSearchMode) -> Unit,
     onSetNotifications: (Boolean) -> Unit,
+    onSetMusicalPrompts: (Boolean) -> Unit,
+    onSetWeeklyRecap: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAboutDialog: () -> Unit
 ) {
