@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.xanderai.lumaplayer.data.model.DynamicArtworkPalette
 import com.xanderai.lumaplayer.data.model.NowPlayingStyle
 import com.xanderai.lumaplayer.data.model.PlaybackProgress
@@ -77,6 +78,7 @@ import com.xanderai.lumaplayer.data.model.PlaybackUiState
 import com.xanderai.lumaplayer.data.model.RepeatMode
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import com.xanderai.lumaplayer.ui.theme.defaultDynamicPaletteFor
@@ -110,7 +112,7 @@ internal fun NowPlayingGalleryDialog(
     val effects = LocalLumaEffects.current
     val haptics = rememberLumaHaptics()
     val scope = rememberCoroutineScope()
-    val settingsAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val settingsAccent = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
 
     val styles = remember { NowPlayingStyle.entries }
     val startStyle = initialPreviewStyle ?: activeStyle
@@ -269,8 +271,8 @@ internal fun NowPlayingGalleryDialog(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                AureoGoldRich.copy(alpha = if (palette.isDark) 0.08f else 0.06f),
-                                settingsAccent.copy(alpha = if (palette.isDark) 0.07f else 0.05f),
+                                AureoPalette.GoldAmbient.copy(alpha = if (palette.isDark) 0.22f else 0.10f),
+                                AureoPalette.GoldRich.copy(alpha = if (palette.isDark) 0.08f else 0.05f),
                                 Color.Transparent
                             ),
                             radius = 960f
@@ -309,9 +311,9 @@ internal fun NowPlayingGalleryDialog(
                     val availableHeight = maxHeight
                     val isCompactHeight = availableHeight < 420.dp
 
-                    val maxCardWidth = (availableWidth - 64.dp).coerceIn(190.dp, 390.dp)
+                    val maxCardWidth = (availableWidth * 0.70f).coerceIn(190.dp, 336.dp)
                     val cardHeight = (availableHeight - 16.dp).coerceAtLeast(280.dp)
-                    // Keep realistic smartphone proportion so the 6 Now Playing layouts feel authentic
+                    // Keep realistic smartphone proportion while letting neighboring cards peek on both sides
                     val phoneWidthFromHeight = (cardHeight.value * 0.54f).dp
                     val cardWidth = minOf(maxCardWidth, phoneWidthFromHeight.coerceAtLeast(180.dp))
                     val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
@@ -321,34 +323,39 @@ internal fun NowPlayingGalleryDialog(
                             state = pagerState,
                             userScrollEnabled = !interactiveMode,
                             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
-                            pageSpacing = 16.dp,
-                            beyondViewportPageCount = 1,
+                            pageSpacing = 10.dp,
+                            beyondViewportPageCount = 2,
                             key = { idx -> styles[idx].id },
                             modifier = blockModifier
                         ) { page ->
                             val style = styles[page]
                             val isItemApplied = activeStyle == style
-                            val pageOffset = abs(
-                                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                            ).coerceIn(0f, 1f)
+                            val signedOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            val absOffset = abs(signedOffset).coerceIn(0f, 1.5f)
+                            val clampedOffset = absOffset.coerceAtMost(1f)
                             val allowMotion = effects.effectiveAnimations && !effects.reducedMotion
 
                             val cardScale = if (allowMotion) {
-                                lerpFloat(1f, 0.88f, pageOffset)
+                                lerpFloat(1f, 0.80f, clampedOffset)
                             } else {
-                                if (page == currentIndex) 1f else 0.94f
+                                if (page == currentIndex) 1f else 0.91f
                             }
                             val cardAlpha = if (allowMotion) {
-                                lerpFloat(1f, 0.58f, pageOffset)
+                                lerpFloat(1f, 0.54f, clampedOffset)
                             } else {
-                                if (page == currentIndex) 1f else 0.72f
+                                if (page == currentIndex) 1f else 0.70f
+                            }
+                            val cardRotationY = if (allowMotion) {
+                                (signedOffset * -16f).coerceIn(-20f, 20f)
+                            } else {
+                                0f
                             }
 
                             // Render the real NowPlayingStyleStage for the active protagonist (and
                             // incoming neighbor during swipe) while keeping off-center cards lightweight.
                             val renderFullStage = page == pagerState.currentPage ||
                                 page == pagerState.settledPage ||
-                                pageOffset < 0.82f
+                                absOffset < 0.86f
 
                             NowPlayingCarouselCard(
                                 style = style,
@@ -368,9 +375,17 @@ internal fun NowPlayingGalleryDialog(
                                 settingsAccent = settingsAccent,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .zIndex(1f - absOffset * 0.35f)
                                     .graphicsLayer {
+                                        cameraDistance = 14f * density
+                                        rotationY = cardRotationY
                                         scaleX = cardScale
                                         scaleY = cardScale
+                                        translationX = if (allowMotion) {
+                                            signedOffset * -16.dp.toPx()
+                                        } else {
+                                            0f
+                                        }
                                         alpha = cardAlpha
                                     }
                                     .clickable(enabled = page != currentIndex) {
@@ -596,12 +611,12 @@ private fun NowPlayingCarouselCard(
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Diseño activo",
-                        tint = Color(0xFF07131C),
+                        tint = Color(0xFF0B0A07),
                         modifier = Modifier.size(11.dp)
                     )
                     Text(
                         text = "EN USO",
-                        color = Color(0xFF07131C),
+                        color = Color(0xFF0B0A07),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
@@ -659,7 +674,7 @@ private fun NowPlayingCarouselFooter(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -805,14 +820,14 @@ internal fun NowPlayingStyleMiniature(
 ) {
     val goldLight = AureoGoldLight
     val goldRich = AureoGoldRich
-    val cyan = AureoCyan
-    val mint = AureoMint
+    val silverAccent = AureoPalette.Silver
+    val softGold = AureoGoldSoftText
 
     Box(
         modifier = modifier
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF101923), Color(0xFF0B1117), Color(0xFF131B24))
+                    listOf(Color(0xFF14120F), Color(0xFF0B0A09), Color(0xFF171410))
                 )
             )
     ) {
@@ -824,7 +839,7 @@ internal fun NowPlayingStyleMiniature(
             // Shared subtle Nautilus ambient glow
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(goldRich.copy(alpha = 0.22f), cyan.copy(alpha = 0.12f), Color.Transparent),
+                    listOf(goldRich.copy(alpha = 0.24f), silverAccent.copy(alpha = 0.08f), Color.Transparent),
                     center = Offset(cx, h * 0.34f),
                     radius = w * 0.52f
                 ),
@@ -847,7 +862,7 @@ internal fun NowPlayingStyleMiniature(
                     val artLeft = cx - artSide / 2f
                     drawRoundRect(
                         brush = Brush.linearGradient(
-                            listOf(goldRich.copy(alpha = 0.72f), Color(0xFF23394D), cyan.copy(alpha = 0.55f))
+                            listOf(goldRich.copy(alpha = 0.72f), Color(0xFF242019), softGold.copy(alpha = 0.50f))
                         ),
                         topLeft = Offset(artLeft, artTop),
                         size = Size(artSide, artSide),
@@ -874,7 +889,7 @@ internal fun NowPlayingStyleMiniature(
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                     )
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(cyan, goldLight)),
+                        brush = Brush.horizontalGradient(listOf(goldRich, goldLight)),
                         topLeft = Offset(w * 0.14f, h * 0.63f),
                         size = Size(w * 0.40f, 4.dp.toPx()),
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -903,7 +918,7 @@ internal fun NowPlayingStyleMiniature(
                         )
                     }
                     drawCircle(
-                        brush = Brush.sweepGradient(listOf(cyan, goldLight, goldRich, cyan), center = discCenter),
+                        brush = Brush.sweepGradient(listOf(silverAccent.copy(alpha = 0.7f), goldLight, goldRich, silverAccent.copy(alpha = 0.7f)), center = discCenter),
                         radius = discR,
                         center = discCenter,
                         style = Stroke(width = 1.6.dp.toPx())
@@ -931,7 +946,7 @@ internal fun NowPlayingStyleMiniature(
                         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                     )
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(cyan, goldLight)),
+                        brush = Brush.horizontalGradient(listOf(goldRich, goldLight)),
                         topLeft = Offset(w * 0.14f, h * 0.64f),
                         size = Size(w * 0.42f, 3.5.dp.toPx()),
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -985,7 +1000,7 @@ internal fun NowPlayingStyleMiniature(
                     val artLeft = cx - artSide / 2f
                     val artTop = h * 0.14f
                     drawRoundRect(
-                        brush = Brush.linearGradient(listOf(goldRich.copy(alpha = 0.65f), Color(0xFF203647))),
+                        brush = Brush.linearGradient(listOf(goldRich.copy(alpha = 0.65f), Color(0xFF201D17))),
                         topLeft = Offset(artLeft, artTop),
                         size = Size(artSide, artSide),
                         cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
@@ -1010,7 +1025,7 @@ internal fun NowPlayingStyleMiniature(
                         val bx = waveLeft + (i + 0.5f) * step
                         val played = norm <= 0.52f
                         drawLine(
-                            color = if (played) lerp(goldRich, goldLight, norm * 1.9f) else cyan.copy(alpha = 0.42f),
+                            color = if (played) lerp(goldRich, goldLight, norm * 1.9f) else silverAccent.copy(alpha = 0.32f),
                             start = Offset(bx, waveCy - halfH),
                             end = Offset(bx, waveCy + halfH),
                             strokeWidth = 2.dp.toPx(),
@@ -1046,7 +1061,7 @@ internal fun NowPlayingStyleMiniature(
                     )
                     val artSide = cardW * 0.62f
                     drawRoundRect(
-                        brush = Brush.linearGradient(listOf(goldRich.copy(alpha = 0.72f), Color(0xFF1F384A))),
+                        brush = Brush.linearGradient(listOf(goldRich.copy(alpha = 0.72f), Color(0xFF211C15))),
                         topLeft = Offset(cx - artSide / 2f, cardTop + 10.dp.toPx()),
                         size = Size(artSide, artSide),
                         cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
@@ -1058,7 +1073,7 @@ internal fun NowPlayingStyleMiniature(
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                     )
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(cyan, goldLight)),
+                        brush = Brush.horizontalGradient(listOf(goldRich, goldLight)),
                         topLeft = Offset(cardPadX + 12.dp.toPx(), cardTop + artSide + 28.dp.toPx()),
                         size = Size((cardW - 24.dp.toPx()) * 0.56f, 3.5.dp.toPx()),
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -1072,7 +1087,7 @@ internal fun NowPlayingStyleMiniature(
                     val arcTopLeft = Offset(ringCenter.x - ringR, ringCenter.y - ringR)
 
                     drawArc(
-                        color = cyan.copy(alpha = 0.42f),
+                        color = silverAccent.copy(alpha = 0.28f),
                         startAngle = 135f,
                         sweepAngle = 270f,
                         useCenter = false,
@@ -1100,7 +1115,7 @@ internal fun NowPlayingStyleMiniature(
                         )
                     )
                     drawCircle(
-                        brush = Brush.linearGradient(listOf(goldRich.copy(alpha = 0.72f), Color(0xFF1F384A))),
+                        brush = Brush.linearGradient(listOf(goldRich.copy(alpha = 0.72f), Color(0xFF211C15))),
                         radius = ringR * 0.72f,
                         center = ringCenter
                     )
@@ -1115,7 +1130,7 @@ internal fun NowPlayingStyleMiniature(
 
             // Shared bottom mini transport silhouette (Play gold orb + flanking dots)
             val controlsY = h * 0.74f
-            drawCircle(color = mint.copy(alpha = 0.68f), radius = 3.dp.toPx(), center = Offset(cx - w * 0.26f, controlsY))
+            drawCircle(color = softGold.copy(alpha = 0.72f), radius = 3.dp.toPx(), center = Offset(cx - w * 0.26f, controlsY))
             drawCircle(color = Color.White.copy(alpha = 0.55f), radius = 3.dp.toPx(), center = Offset(cx - w * 0.14f, controlsY))
             drawCircle(
                 brush = Brush.verticalGradient(listOf(goldLight, goldRich)),

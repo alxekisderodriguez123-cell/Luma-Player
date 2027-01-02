@@ -21,6 +21,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
@@ -82,6 +84,9 @@ internal fun SettingsThemeAndGlassSection(
     onSetLiquidGlassMode: (LiquidGlassMode) -> Unit,
     onSetCardTransparency: (Float) -> Unit,
     onSetGlassBlurLevel: (Float) -> Unit,
+    onSetGlassRefractionLevel: (Float) -> Unit = {},
+    onSetGlassReflectionLevel: (Float) -> Unit = {},
+    onSetGlassLightingLevel: (Float) -> Unit = {},
     onSetAccentPreset: (AccentPreset) -> Unit,
     onOpenNowPlayingGallery: (NowPlayingStyle?) -> Unit,
     onResetDefaultNowPlayingStyle: () -> Unit,
@@ -118,8 +123,11 @@ internal fun SettingsThemeAndGlassSection(
             onSetLiquidGlassMode = onSetLiquidGlassMode
         )
 
-        val blurActive = settings.liquidGlassMode == LiquidGlassMode.FULL ||
+        val opticalActive = settings.liquidGlassMode == LiquidGlassMode.FULL ||
             settings.liquidGlassMode == LiquidGlassMode.BALANCED
+        val lightingActive = settings.liquidGlassMode != LiquidGlassMode.OFF &&
+            settings.lightingEffectsEnabled
+        val reflectionActive = opticalActive && settings.lightingEffectsEnabled
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -132,7 +140,7 @@ internal fun SettingsThemeAndGlassSection(
                 valueRange = 0.15f..1f,
                 onValueChange = onSetCardTransparency,
                 orientation = LiquidGlassSliderOrientation.VERTICAL,
-                label = "Opacidad cristal",
+                label = "Opacidad",
                 valueLabel = "${(settings.cardTransparency * 100).toInt()}%",
                 icon = Icons.Rounded.Layers,
                 verticalTrackHeight = 148.dp,
@@ -143,12 +151,61 @@ internal fun SettingsThemeAndGlassSection(
                 valueRange = 0f..1f,
                 onValueChange = onSetGlassBlurLevel,
                 orientation = LiquidGlassSliderOrientation.VERTICAL,
-                label = "Desenfoque cristal",
-                valueLabel = if (blurActive) "${(settings.glassBlurLevel * 100).toInt()}%" else "Inactivo",
+                label = "Desenfoque",
+                valueLabel = if (opticalActive) "${(settings.glassBlurLevel * 100).toInt()}%" else "Inactivo",
                 icon = Icons.Rounded.BlurOn,
-                enabled = blurActive,
-                useRgbAccent = blurActive,
+                enabled = opticalActive,
+                useRgbAccent = opticalActive,
                 verticalTrackHeight = 148.dp,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            val refractionPct = (settings.glassRefractionLevel * 100).toInt()
+            LiquidGlassSlider(
+                value = settings.glassRefractionLevel,
+                valueRange = 0f..1f,
+                onValueChange = onSetGlassRefractionLevel,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Refracción",
+                valueLabel = when {
+                    !opticalActive -> "Inactivo"
+                    refractionPct <= 0 -> "Apagada"
+                    else -> "$refractionPct%"
+                },
+                icon = Icons.Rounded.AutoAwesome,
+                enabled = opticalActive,
+                useRgbAccent = opticalActive && refractionPct > 0,
+                verticalTrackHeight = 134.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LiquidGlassSlider(
+                value = settings.glassReflectionLevel,
+                valueRange = 0f..1f,
+                onValueChange = onSetGlassReflectionLevel,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Reflejos",
+                valueLabel = if (reflectionActive) "${(settings.glassReflectionLevel * 100).toInt()}%" else "Inactivo",
+                icon = Icons.Rounded.LightMode,
+                enabled = reflectionActive,
+                verticalTrackHeight = 134.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LiquidGlassSlider(
+                value = settings.glassLightingLevel,
+                valueRange = 0f..1f,
+                onValueChange = onSetGlassLightingLevel,
+                orientation = LiquidGlassSliderOrientation.VERTICAL,
+                label = "Iluminación",
+                valueLabel = if (lightingActive) "${(settings.glassLightingLevel * 100).toInt()}%" else "Inactivo",
+                icon = Icons.Rounded.BrightnessHigh,
+                enabled = lightingActive,
+                verticalTrackHeight = 134.dp,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -507,7 +564,7 @@ private fun SettingsPresetBackgroundStrip(
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF07131C),
+                                    tint = Color(0xFF0B0A07),
                                     modifier = Modifier.size(10.dp)
                                 )
                             }
@@ -1026,7 +1083,7 @@ private fun SettingsNowPlayingStyleBlock(
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF07131C),
+                                    tint = Color(0xFF0B0A07),
                                     modifier = Modifier.size(10.dp)
                                 )
                             }

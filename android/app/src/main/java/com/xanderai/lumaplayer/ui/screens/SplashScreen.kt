@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
-import com.xanderai.lumaplayer.ui.components.LumaBackdrop
 import com.xanderai.lumaplayer.ui.components.LumaLogoMark
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import kotlinx.coroutines.delay
@@ -48,34 +48,34 @@ fun SplashScreen(onFinished: () -> Unit) {
         onFinished()
     }
 
-    LumaBackdrop {
-        Box(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(32.dp)
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(32.dp)
+                .align(Alignment.Center)
+                .scale(scale.value)
+                .alpha(alpha.value),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .scale(scale.value)
-                    .alpha(alpha.value),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(188.dp)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0x44F5D38A),
-                                    Color(0x284EC2F6),
-                                    Color.Transparent
-                                )
+                    .size(188.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x44F5D38A),
+                                Color(0x24D99838),
+                                Color.Transparent
                             )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
                     LumaLogoMark(size = 148.dp)
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -136,4 +136,3 @@ fun SplashScreen(onFinished: () -> Unit) {
             }
         }
     }
-}

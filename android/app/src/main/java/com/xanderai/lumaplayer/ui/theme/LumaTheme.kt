@@ -90,6 +90,9 @@ data class LumaEffectsConfig(
     val dynamicBackgroundEnabled: Boolean = true,
     val lightingEffectsEnabled: Boolean = true,
     val glassBlurLevel: Float = 0.72f,
+    val glassRefractionLevel: Float = 0.78f,
+    val glassReflectionLevel: Float = 0.82f,
+    val glassLightingLevel: Float = 0.82f,
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
     val gestureSensitivity: GestureSensitivity = GestureSensitivity.MEDIUM,
     val coverFlowEnabled: Boolean = true,
@@ -122,6 +125,30 @@ data class LumaEffectsConfig(
             LiquidGlassMode.FULL -> glassBlurLevel
             LiquidGlassMode.BALANCED -> glassBlurLevel * LiquidGlassMode.BALANCED.blurMultiplier
             LiquidGlassMode.LIGHT, LiquidGlassMode.OFF -> 0f
+        }
+
+    val effectiveRefractionLevel: Float
+        get() = when (effectiveGlassMode) {
+            LiquidGlassMode.FULL -> glassRefractionLevel.coerceIn(0f, 1f)
+            LiquidGlassMode.BALANCED -> (glassRefractionLevel * 0.78f).coerceIn(0f, 1f)
+            LiquidGlassMode.LIGHT, LiquidGlassMode.OFF -> 0f
+        }
+
+    val effectiveReflectionLevel: Float
+        get() = when {
+            !effectiveLighting -> 0f
+            effectiveGlassMode == LiquidGlassMode.FULL -> glassReflectionLevel.coerceIn(0f, 1f)
+            effectiveGlassMode == LiquidGlassMode.BALANCED -> (glassReflectionLevel * 0.72f).coerceIn(0f, 1f)
+            else -> 0f
+        }
+
+    val effectiveLightingLevel: Float
+        get() = when {
+            !effectiveLighting -> 0f
+            effectiveGlassMode == LiquidGlassMode.FULL -> glassLightingLevel.coerceIn(0f, 1f)
+            effectiveGlassMode == LiquidGlassMode.BALANCED -> (glassLightingLevel * 0.76f).coerceIn(0f, 1f)
+            effectiveGlassMode == LiquidGlassMode.LIGHT -> (glassLightingLevel * 0.45f).coerceIn(0f, 1f)
+            else -> 0f
         }
 
     val effectiveLighting: Boolean
@@ -337,6 +364,9 @@ fun LumaPlayerTheme(
         dynamicBackgroundEnabled = settings.dynamicBackgroundEnabled,
         lightingEffectsEnabled = settings.lightingEffectsEnabled,
         glassBlurLevel = settings.glassBlurLevel,
+        glassRefractionLevel = settings.glassRefractionLevel,
+        glassReflectionLevel = settings.glassReflectionLevel,
+        glassLightingLevel = settings.glassLightingLevel,
         liquidGlassMode = settings.liquidGlassMode,
         gestureSensitivity = settings.gestureSensitivity,
         coverFlowEnabled = settings.coverFlowEnabled,

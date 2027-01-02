@@ -2545,7 +2545,7 @@ private fun LibraryControlChip(
 ) {
     val palette = LocalLumaPalette.current
     val chipAccent = if (palette.isDark && accentColor == palette.accentSecondary) {
-        Color(0xFF4EC2F6)
+        AureoPalette.GoldLight
     } else {
         accentColor
     }

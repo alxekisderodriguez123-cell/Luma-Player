@@ -54,6 +54,9 @@ data class AppSettings(
     val backgroundBrightness: Float = 1.0f,  // 0.4f..1.35f
     val cardTransparency: Float = 0.65f,     // 0.15f..1.0f
     val glassBlurLevel: Float = 0.72f,       // 0f..1f -> backdrop crystal blur intensity
+    val glassRefractionLevel: Float = 0.78f, // 0f..1f -> optical meniscus refraction (0 disables)
+    val glassReflectionLevel: Float = 0.82f, // 0f..1f -> specular highlight sheen
+    val glassLightingLevel: Float = 0.82f,   // 0f..1f -> Fresnel & rim illumination
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
     val nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.DEFAULT,
     val animationsEnabled: Boolean = true,
@@ -144,6 +147,9 @@ class LumaPreferences(private val context: Context) {
         val BG_BRIGHTNESS = floatPreferencesKey("bg_brightness")
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val GLASS_BLUR_LEVEL = floatPreferencesKey("glass_blur_level")
+        val GLASS_REFRACTION_LEVEL = floatPreferencesKey("glass_refraction_level")
+        val GLASS_REFLECTION_LEVEL = floatPreferencesKey("glass_reflection_level")
+        val GLASS_LIGHTING_LEVEL = floatPreferencesKey("glass_lighting_level")
         val LIQUID_GLASS_MODE = stringPreferencesKey("liquid_glass_mode")
         val NOW_PLAYING_STYLE = stringPreferencesKey("now_playing_style")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
@@ -254,6 +260,9 @@ class LumaPreferences(private val context: Context) {
             backgroundBrightness = prefs[Keys.BG_BRIGHTNESS] ?: 1.0f,
             cardTransparency = prefs[Keys.CARD_TRANSPARENCY] ?: 0.65f,
             glassBlurLevel = prefs[Keys.GLASS_BLUR_LEVEL] ?: 0.72f,
+            glassRefractionLevel = (prefs[Keys.GLASS_REFRACTION_LEVEL] ?: 0.78f).coerceIn(0f, 1f),
+            glassReflectionLevel = (prefs[Keys.GLASS_REFLECTION_LEVEL] ?: 0.82f).coerceIn(0f, 1f),
+            glassLightingLevel = (prefs[Keys.GLASS_LIGHTING_LEVEL] ?: 0.82f).coerceIn(0f, 1f),
             liquidGlassMode = runCatching {
                 LiquidGlassMode.valueOf(prefs[Keys.LIQUID_GLASS_MODE] ?: LiquidGlassMode.FULL.name)
             }.getOrDefault(LiquidGlassMode.FULL),
@@ -446,6 +455,18 @@ class LumaPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.GLASS_BLUR_LEVEL] = value.coerceIn(0f, 1f) }
     }
 
+    suspend fun setGlassRefractionLevel(value: Float) {
+        context.dataStore.edit { it[Keys.GLASS_REFRACTION_LEVEL] = value.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setGlassReflectionLevel(value: Float) {
+        context.dataStore.edit { it[Keys.GLASS_REFLECTION_LEVEL] = value.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setGlassLightingLevel(value: Float) {
+        context.dataStore.edit { it[Keys.GLASS_LIGHTING_LEVEL] = value.coerceIn(0f, 1f) }
+    }
+
     suspend fun setLiquidGlassMode(mode: LiquidGlassMode) {
         context.dataStore.edit { it[Keys.LIQUID_GLASS_MODE] = mode.name }
     }
@@ -615,6 +636,9 @@ class LumaPreferences(private val context: Context) {
             it[Keys.BG_BRIGHTNESS] = 1.0f
             it[Keys.CARD_TRANSPARENCY] = 0.65f
             it[Keys.GLASS_BLUR_LEVEL] = 0.72f
+            it[Keys.GLASS_REFRACTION_LEVEL] = 0.78f
+            it[Keys.GLASS_REFLECTION_LEVEL] = 0.82f
+            it[Keys.GLASS_LIGHTING_LEVEL] = 0.82f
             it[Keys.LIQUID_GLASS_MODE] = LiquidGlassMode.FULL.name
             it[Keys.NOW_PLAYING_STYLE] = NowPlayingStyle.DEFAULT.id
             it[Keys.ANIMATIONS_ENABLED] = true
@@ -832,6 +856,9 @@ class LumaPreferences(private val context: Context) {
             put("backgroundBrightness", s.backgroundBrightness.toDouble())
             put("cardTransparency", s.cardTransparency.toDouble())
             put("glassBlurLevel", s.glassBlurLevel.toDouble())
+            put("glassRefractionLevel", s.glassRefractionLevel.toDouble())
+            put("glassReflectionLevel", s.glassReflectionLevel.toDouble())
+            put("glassLightingLevel", s.glassLightingLevel.toDouble())
             put("liquidGlassMode", s.liquidGlassMode.name)
             put("nowPlayingStyle", s.nowPlayingStyle.id)
             put("animationsEnabled", s.animationsEnabled)
@@ -921,6 +948,9 @@ class LumaPreferences(private val context: Context) {
                 if (settingsObj.has("backgroundBrightness")) prefs[Keys.BG_BRIGHTNESS] = settingsObj.optDouble("backgroundBrightness", 1.0).toFloat().coerceIn(0.4f, 1.35f)
                 if (settingsObj.has("cardTransparency")) prefs[Keys.CARD_TRANSPARENCY] = settingsObj.optDouble("cardTransparency", 0.65).toFloat().coerceIn(0.15f, 1f)
                 if (settingsObj.has("glassBlurLevel")) prefs[Keys.GLASS_BLUR_LEVEL] = settingsObj.optDouble("glassBlurLevel", 0.72).toFloat().coerceIn(0f, 1f)
+                if (settingsObj.has("glassRefractionLevel")) prefs[Keys.GLASS_REFRACTION_LEVEL] = settingsObj.optDouble("glassRefractionLevel", 0.78).toFloat().coerceIn(0f, 1f)
+                if (settingsObj.has("glassReflectionLevel")) prefs[Keys.GLASS_REFLECTION_LEVEL] = settingsObj.optDouble("glassReflectionLevel", 0.82).toFloat().coerceIn(0f, 1f)
+                if (settingsObj.has("glassLightingLevel")) prefs[Keys.GLASS_LIGHTING_LEVEL] = settingsObj.optDouble("glassLightingLevel", 0.82).toFloat().coerceIn(0f, 1f)
                 runCatching { LiquidGlassMode.valueOf(settingsObj.optString("liquidGlassMode")) }.getOrNull()?.let {
                     prefs[Keys.LIQUID_GLASS_MODE] = it.name
                 }

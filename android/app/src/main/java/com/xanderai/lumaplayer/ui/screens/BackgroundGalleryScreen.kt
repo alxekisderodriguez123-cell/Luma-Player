@@ -24,13 +24,18 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -92,6 +97,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -107,6 +113,7 @@ import com.xanderai.lumaplayer.data.model.PresetBackgrounds
 import com.xanderai.lumaplayer.ui.components.LoopingMutedVideoBackground
 import com.xanderai.lumaplayer.ui.components.LumaHapticsController
 import com.xanderai.lumaplayer.ui.components.rememberLumaHaptics
+import com.xanderai.lumaplayer.ui.theme.AureoPalette
 import com.xanderai.lumaplayer.ui.theme.LocalLumaEffects
 import com.xanderai.lumaplayer.ui.theme.LocalLumaPalette
 import kotlin.math.abs
@@ -171,36 +178,61 @@ internal fun ConfigureEdgeToEdgeDialogWindow(isDark: Boolean) {
 @Composable
 internal fun rememberGallerySafePadding(): PaddingValues {
     val context = LocalContext.current
+    val view = LocalView.current
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val dialogInsets = WindowInsets.safeDrawing.asPaddingValues()
+    val dialogInsets = WindowInsets.safeDrawing
+        .union(WindowInsets.systemBars)
+        .union(WindowInsets.navigationBars)
+        .union(WindowInsets.mandatorySystemGestures)
+        .union(WindowInsets.displayCutout)
+        .asPaddingValues()
 
     val hostDecorView = remember(context) { context.findHostActivity()?.window?.decorView }
-    var hostInsetTick by remember(hostDecorView) { mutableIntStateOf(0) }
+    var insetTick by remember(hostDecorView, view) { mutableIntStateOf(0) }
 
-    DisposableEffect(hostDecorView) {
-        if (hostDecorView == null) return@DisposableEffect onDispose {}
-        val listener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            hostInsetTick++
+    DisposableEffect(view, hostDecorView) {
+        val layoutListener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            insetTick++
         }
-        hostDecorView.addOnLayoutChangeListener(listener)
+        val attachListener = object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {
+                ViewCompat.requestApplyInsets(v)
+                insetTick++
+            }
+            override fun onViewDetachedFromWindow(v: android.view.View) = Unit
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+        view.addOnLayoutChangeListener(layoutListener)
+        hostDecorView?.addOnLayoutChangeListener(layoutListener)
+        view.post { insetTick++ }
         onDispose {
-            hostDecorView.removeOnLayoutChangeListener(listener)
+            view.removeOnAttachStateChangeListener(attachListener)
+            view.removeOnLayoutChangeListener(layoutListener)
+            hostDecorView?.removeOnLayoutChangeListener(layoutListener)
         }
     }
 
-    val hostInsets = remember(hostDecorView, hostInsetTick) {
-        hostDecorView?.let {
-            ViewCompat.getRootWindowInsets(it)?.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-        }
+    val insetMask = WindowInsetsCompat.Type.systemBars() or
+        WindowInsetsCompat.Type.displayCutout() or
+        WindowInsetsCompat.Type.mandatorySystemGestures()
+
+    val dialogCompatInsets = remember(view, insetTick) {
+        ViewCompat.getRootWindowInsets(view)?.getInsets(insetMask)
+    }
+    val hostInsets = remember(hostDecorView, insetTick) {
+        hostDecorView?.let { ViewCompat.getRootWindowInsets(it)?.getInsets(insetMask) }
     }
 
-    val hostLeftDp = with(density) { (hostInsets?.left ?: 0).toDp() }
-    val hostTopDp = with(density) { (hostInsets?.top ?: 0).toDp() }
-    val hostRightDp = with(density) { (hostInsets?.right ?: 0).toDp() }
-    val hostBottomDp = with(density) { (hostInsets?.bottom ?: 0).toDp() }
+    val maxLeftPx = maxOf(dialogCompatInsets?.left ?: 0, hostInsets?.left ?: 0)
+    val maxTopPx = maxOf(dialogCompatInsets?.top ?: 0, hostInsets?.top ?: 0)
+    val maxRightPx = maxOf(dialogCompatInsets?.right ?: 0, hostInsets?.right ?: 0)
+    val maxBottomPx = maxOf(dialogCompatInsets?.bottom ?: 0, hostInsets?.bottom ?: 0)
+
+    val hostLeftDp = with(density) { maxLeftPx.toDp() }
+    val hostTopDp = with(density) { maxTopPx.toDp() }
+    val hostRightDp = with(density) { maxRightPx.toDp() }
+    val hostBottomDp = with(density) { maxBottomPx.toDp() }
 
     val hostStartDp = if (layoutDirection == LayoutDirection.Rtl) hostRightDp else hostLeftDp
     val hostEndDp = if (layoutDirection == LayoutDirection.Rtl) hostLeftDp else hostRightDp
@@ -238,7 +270,7 @@ internal fun GalleryTopActionBar(
         animationSpec = tween(durationMillis = 200),
         label = "gallery_apply_bg"
     )
-    val applyContentColor = if (isApplied) palette.textPrimary else Color(0xFF06131B)
+    val applyContentColor = if (isApplied) palette.textPrimary else Color(0xFF0B0A07)
 
     Row(
         modifier = Modifier
@@ -358,7 +390,7 @@ internal fun BackgroundGalleryDialog(
     val effects = LocalLumaEffects.current
     val haptics = rememberLumaHaptics()
     val scope = rememberCoroutineScope()
-    val settingsAccent = if (palette.isDark) Color(0xFF67D8BC) else palette.accentPrimary
+    val settingsAccent = if (palette.isDark) AureoPalette.GoldLight else palette.accentPrimary
 
     val allItems = remember { PresetBackgrounds.all }
     var selectedFilter by remember { mutableStateOf(BackgroundFilterTab.ALL) }
@@ -429,17 +461,18 @@ internal fun BackgroundGalleryDialog(
                     )
                 )
         ) {
-            // Subtle ambient tint behind the carousel derived from the theme
+            // Subtle warm obsidian-gold ambient tint behind the spatial carousel
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                settingsAccent.copy(alpha = if (palette.isDark) 0.10f else 0.08f),
+                                AureoPalette.GoldAmbient.copy(alpha = if (palette.isDark) 0.22f else 0.10f),
+                                AureoPalette.GoldRich.copy(alpha = if (palette.isDark) 0.08f else 0.05f),
                                 Color.Transparent
                             ),
-                            radius = 900f
+                            radius = 960f
                         )
                     )
             )
@@ -564,15 +597,15 @@ internal fun BackgroundGalleryDialog(
                     val availableWidth = maxWidth
                     val availableHeight = maxHeight
                     val isCompactHeight = availableHeight < 420.dp
-                    val cardWidth = (availableWidth - 64.dp).coerceIn(200.dp, 380.dp)
+                    val cardWidth = (availableWidth * 0.72f).coerceIn(210.dp, 340.dp)
                     val horizontalContentPadding = ((availableWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
 
                     val carouselBlock: @Composable (Modifier) -> Unit = { blockModifier ->
                         HorizontalPager(
                             state = pagerState,
                             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
-                            pageSpacing = 16.dp,
-                            beyondViewportPageCount = 1,
+                            pageSpacing = 12.dp,
+                            beyondViewportPageCount = 2,
                             key = { idx -> filteredItems[idx].id },
                             modifier = blockModifier
                         ) { page ->
@@ -581,20 +614,25 @@ internal fun BackgroundGalleryDialog(
                             val isSettledCurrent = page == pagerState.settledPage &&
                                 page == pagerState.currentPage &&
                                 !pagerState.isScrollInProgress
-                            val pageOffset = abs(
-                                (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                            ).coerceIn(0f, 1f)
+                            val signedOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            val absOffset = abs(signedOffset).coerceIn(0f, 1.5f)
+                            val clampedOffset = absOffset.coerceAtMost(1f)
                             val allowMotion = effects.effectiveAnimations && !effects.reducedMotion
 
                             val cardScale = if (allowMotion) {
-                                lerp(1f, 0.89f, pageOffset)
+                                lerp(1f, 0.81f, clampedOffset)
                             } else {
-                                if (page == currentIndex) 1f else 0.94f
+                                if (page == currentIndex) 1f else 0.91f
                             }
                             val cardAlpha = if (allowMotion) {
-                                lerp(1f, 0.60f, pageOffset)
+                                lerp(1f, 0.56f, clampedOffset)
                             } else {
-                                if (page == currentIndex) 1f else 0.72f
+                                if (page == currentIndex) 1f else 0.70f
+                            }
+                            val cardRotationY = if (allowMotion) {
+                                (signedOffset * -15f).coerceIn(-20f, 20f)
+                            } else {
+                                0f
                             }
 
                             BackgroundCarouselCard(
@@ -609,9 +647,17 @@ internal fun BackgroundGalleryDialog(
                                 settingsAccent = settingsAccent,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .zIndex(1f - absOffset * 0.35f)
                                     .graphicsLayer {
+                                        cameraDistance = 14f * density
+                                        rotationY = cardRotationY
                                         scaleX = cardScale
                                         scaleY = cardScale
+                                        translationX = if (allowMotion) {
+                                            signedOffset * -18.dp.toPx()
+                                        } else {
+                                            0f
+                                        }
                                         alpha = cardAlpha
                                     }
                                     .clickable(enabled = page != currentIndex) {
@@ -720,8 +766,8 @@ private fun BackgroundFilterPillBar(
                     .clip(CircleShape)
                     .background(
                         if (selected) {
-                            if (palette.isDark) Color(0xFF173A3B).copy(alpha = 0.92f)
-                            else palette.accentPrimary.copy(alpha = 0.14f)
+                            if (palette.isDark) AureoPalette.ActivePillDark.copy(alpha = 0.94f)
+                            else AureoPalette.GoldRich.copy(alpha = 0.16f)
                         } else {
                             Color.Transparent
                         }
@@ -808,7 +854,7 @@ private fun BackgroundCarouselCard(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Color(0xFF060D14))
+            .background(AureoPalette.Obsidian)
             .border(
                 width = if (isActive) 2.dp else 1.dp,
                 color = if (isActive) settingsAccent else Color.White.copy(alpha = if (palette.isDark) 0.18f else 0.30f),
@@ -922,12 +968,12 @@ private fun BackgroundCarouselCard(
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Fondo activo",
-                        tint = Color(0xFF07131C),
+                        tint = Color(0xFF0B0A07),
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
                         text = "EN USO",
-                        color = Color(0xFF07131C),
+                        color = Color(0xFF0B0A07),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
@@ -976,7 +1022,7 @@ private fun BackgroundCarouselFooter(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1160,7 +1206,7 @@ private fun PreviewInterfaceMock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF152933).copy(alpha = 0.42f))
+                    .background(Color(0xFF141519).copy(alpha = 0.56f))
                     .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
                     .padding(if (compact) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1172,7 +1218,7 @@ private fun PreviewInterfaceMock(
                         .clip(RoundedCornerShape(11.dp))
                         .background(
                             Brush.linearGradient(
-                                listOf(settingsAccent.copy(alpha = 0.72f), Color(0xFF2B5B78).copy(alpha = 0.85f))
+                                listOf(settingsAccent.copy(alpha = 0.80f), AureoPalette.GoldRich.copy(alpha = 0.72f))
                             )
                         ),
                     contentAlignment = Alignment.Center
@@ -1234,7 +1280,7 @@ private fun PreviewInterfaceMock(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF152933).copy(alpha = 0.44f))
+                        .background(Color(0xFF141519).copy(alpha = 0.56f))
                         .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1244,7 +1290,7 @@ private fun PreviewInterfaceMock(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(settingsAccent.copy(alpha = 0.35f)),
+                            .background(settingsAccent.copy(alpha = 0.30f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1282,7 +1328,7 @@ private fun PreviewInterfaceMock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(CircleShape)
-                    .background(Color(0xFF0A161E).copy(alpha = 0.58f))
+                    .background(Color(0xFF0A0B0E).copy(alpha = 0.68f))
                     .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                     .padding(vertical = if (compact) 5.dp else 7.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,

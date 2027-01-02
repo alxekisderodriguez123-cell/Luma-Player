@@ -92,6 +92,7 @@ import com.xanderai.lumaplayer.data.repository.DuplicateDeletionGuard
 import com.xanderai.lumaplayer.data.repository.MediaDeleteHelper
 import com.xanderai.lumaplayer.data.repository.MediaLibraryNotifier
 import com.xanderai.lumaplayer.data.repository.ScanSummary
+import com.xanderai.lumaplayer.ui.components.AureoAmbientHeaderWash
 import com.xanderai.lumaplayer.ui.components.BottomNavTab
 import com.xanderai.lumaplayer.ui.components.LiquidGlassBottomNav
 import com.xanderai.lumaplayer.ui.components.LumaBackdrop
@@ -650,7 +651,7 @@ fun LumaNavHost(
     val recordChromeLayer = showChrome &&
         !isFullscreenVideoRoute &&
         !isPlayerOverlayVisible &&
-        effects.effectiveBlurLevel > 0f &&
+        (effects.effectiveBlurLevel > 0f || effects.effectiveRefractionLevel > 0f) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val selectMainTab: (BottomNavTab) -> Unit = remember(navController) {
@@ -747,6 +748,12 @@ fun LumaNavHost(
                 ambientColors = if (settings.dynamicBackgroundEnabled) ambientColors else null,
                 extraAmbientColors = if (settings.dynamicBackgroundEnabled) extraAmbientColors else null
             ) {
+                if (!isFullscreenVideoRoute && currentRoute != "player" && currentRoute?.startsWith("studio") != true) {
+                    AureoAmbientHeaderWash(
+                        height = 248.dp,
+                        intensity = if (showChrome) 0.92f else 0.72f
+                    )
+                }
                 Scaffold(
                     containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -912,6 +919,9 @@ fun LumaNavHost(
                             onSetBackgroundBrightness = { v -> scope.launch { app.preferences.setBackgroundBrightness(v) } },
                             onSetCardTransparency = { v -> scope.launch { app.preferences.setCardTransparency(v) } },
                             onSetGlassBlurLevel = { v -> scope.launch { app.preferences.setGlassBlurLevel(v) } },
+                            onSetGlassRefractionLevel = { v -> scope.launch { app.preferences.setGlassRefractionLevel(v) } },
+                            onSetGlassReflectionLevel = { v -> scope.launch { app.preferences.setGlassReflectionLevel(v) } },
+                            onSetGlassLightingLevel = { v -> scope.launch { app.preferences.setGlassLightingLevel(v) } },
                             onSetLiquidGlassMode = { mode -> scope.launch { app.preferences.setLiquidGlassMode(mode) } },
                             onSetAnimationsEnabled = { v -> scope.launch { app.preferences.setAnimationsEnabled(v) } },
                             onSetMotionIntensity = { i -> scope.launch { app.preferences.setMotionIntensity(i) } },

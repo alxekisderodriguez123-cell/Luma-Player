@@ -689,7 +689,7 @@ fun LumaBackdrop(
         }
     }
 
-    val shouldRecordBackdrop = effects.effectiveBlurLevel > 0f &&
+    val shouldRecordBackdrop = (effects.effectiveBlurLevel > 0f || effects.effectiveRefractionLevel > 0f) &&
         !pauseBackgroundAnimation &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -1232,10 +1232,12 @@ private object LiquidGlassShaderSupport {
     """
 
     /**
-     * Optical Liquid Glass 4.0 lens refraction shader (API 33+).
-     * Computes true convex-meniscus lens curvature with gentle center magnification,
-     * stronger bevel displacement near the rounded borders, subtle RGB prism dispersion
-     * along the meniscus, and strictly independent refraction / reflection / lighting uniforms.
+     * Optical Liquid Glass 2.0 lens refraction shader (API 33+).
+     * True convex-meniscus rounded-rect lens inspired by curved mobile glass docks:
+     * - Clean readable center with subtle optical dome magnification
+     * - Noticeable curved edge displacement compressing lines near the rounded perimeter
+     * - Subtle physical chromatic dispersion confined strictly to the meniscus bevel
+     * - Strictly independent refraction / reflection / lighting uniforms
      */
     private const val REFRACTION_AGSL = """
         uniform shader content;
@@ -1258,13 +1260,15 @@ private object LiquidGlassShaderSupport {
             float r = clamp(uRadius, 1.0, min(halfSize.x, halfSize.y));
             float dist = sdRoundBox(p, halfSize, r);
 
-            // Curved meniscus profile: perceptible bezel refraction near edges + gentle center lens dome
-            float rimWidth = clamp(min(halfSize.x, halfSize.y) * 0.55, 18.0, 68.0);
-            float rimT = smoothstep(-rimWidth, 0.0, dist);
+            // Curved meniscus band along the rounded perimeter (proportional to surface height/width)
+            float rimWidth = clamp(min(halfSize.x, halfSize.y) * 0.62, 16.0, 58.0);
+            float rimT = clamp(smoothstep(-rimWidth, 0.0, dist), 0.0, 1.0);
+            // Steep cubic-hermite meniscus profile bends straight lines sharply right along the glass edge
             float lensCurve = rimT * rimT * (3.0 - 2.0 * rimT);
+            float steepLip = pow(rimT, 3.2);
             float domeT = clamp(1.0 - length(p / max(halfSize, float2(1.0))), 0.0, 1.0);
 
-            // Analytic SDF gradient gives smooth physically accurate normal around straight & curved edges
+            // Analytic SDF gradient gives smooth outward surface normal around straight & curved edges
             float eps = 1.5;
             float dx = sdRoundBox(p + float2(eps, 0.0), halfSize, r) - sdRoundBox(p - float2(eps, 0.0), halfSize, r);
             float dy = sdRoundBox(p + float2(0.0, eps), halfSize, r) - sdRoundBox(p - float2(0.0, eps), halfSize, r);
@@ -1272,13 +1276,16 @@ private object LiquidGlassShaderSupport {
             float gLen = length(grad);
             float2 normal = gLen > 0.001 ? (grad / gLen) : float2(0.0);
 
-            // Independent spatial refraction: meniscus pull near rim + subtle convex dome shift in center
-            float2 rimDisp = normal * (lensCurve * uRefraction);
-            float2 domeDisp = (p / max(halfSize, float2(1.0))) * (domeT * uRefraction * 0.14);
+            // Independent optical displacement:
+            // Pulls background inward from the bezel so straight lines visibly curve along the glass rim,
+            // with gentle convex magnification across the glass dome.
+            float2 rimDisp = normal * ((lensCurve * 0.68 + steepLip * 0.82) * uRefraction);
+            float2 domeDisp = (p / max(halfSize, float2(1.0))) * (domeT * uRefraction * 0.16);
             float2 totalDisp = rimDisp + domeDisp;
 
-            // Subtle physical chromatic dispersion confined strictly to the curved edge meniscus
-            float2 chromaShift = normal * (lensCurve * clamp(uRefraction * 0.18, 0.0, 3.2));
+            // Subtle chromatic prism dispersion strictly inside the curved bezel meniscus (0 when uRefraction == 0)
+            float chromaMag = clamp(uRefraction * 0.16, 0.0, 3.4) * (lensCurve * 0.55 + steepLip * 0.65);
+            float2 chromaShift = normal * chromaMag;
 
             float2 maxCoord = max(uSize - float2(0.5), float2(0.5));
             float2 posR = clamp(fragCoord - totalDisp - chromaShift, float2(0.5), maxCoord);
@@ -1291,18 +1298,20 @@ private object LiquidGlassShaderSupport {
 
             half3 rgb = half3(cR.r, cG.g, cB.b);
 
-            // Independent Fresnel edge sheen (warm silver-gold optical glass, never greenish)
-            float fresnel = pow(max(rimT, 0.0), 2.4) * 0.15 * uLighting;
-            float innerBevel = smoothstep(-rimWidth * 0.24, -1.0, dist) * smoothstep(0.5, -0.5, dist);
-            float3 bevelGlow = mix(float3(1.0), uWarmTint, 0.42) * (innerBevel * 0.11 * uLighting);
+            // Independent Fresnel edge sheen (warm silver-gold optical glass)
+            float fresnel = pow(max(rimT, 0.0), 2.5) * 0.18 * uLighting;
+            // Fixed smoothstep bounds (edge0 < edge1 guaranteed) for crisp inner bevel highlight
+            float innerBevel = smoothstep(-max(rimWidth * 0.28, 3.0), -1.0, dist) * (1.0 - smoothstep(-0.5, 0.5, dist));
+            float3 bevelGlow = mix(float3(1.0), uWarmTint, 0.36) * (innerBevel * 0.14 * uLighting);
 
             // Independent diagonal specular reflection sweep + overhead meniscus caustic
             float2 uv = fragCoord / max(uSize, float2(1.0));
             float diag = (uv.x * 0.62 + uv.y * 0.56) - uSpecularShift;
-            float specBand = exp(-diag * diag * 16.0) * (0.042 + 0.072 * rimT) * uReflection;
-            float topCaustic = exp(-max(uv.y, 0.0) * 6.8) * 0.082 * (0.35 + 0.65 * rimT) * uReflection;
+            float specBand = exp(-diag * diag * 15.0) * (0.048 + 0.088 * rimT) * uReflection;
+            float topCaustic = exp(-max(uv.y, 0.0) * 7.2) * 0.095 * (0.38 + 0.62 * rimT) * uReflection;
+            float bottomRimBounce = exp(-max(1.0 - uv.y, 0.0) * 9.0) * 0.045 * rimT * uLighting;
 
-            rgb += half3(half(fresnel + specBand + topCaustic));
+            rgb += half3(half(fresnel + specBand + topCaustic + bottomRimBounce));
             rgb += half3(half(bevelGlow.r), half(bevelGlow.g), half(bevelGlow.b));
             return half4(clamp(rgb, half3(half(0.0)), half3(half(1.0))), cG.a);
         }
@@ -1319,14 +1328,11 @@ private object LiquidGlassShaderSupport {
         val shiftBucket: Int
     )
 
-    private val effectCache = object : LinkedHashMap<EffectKey, androidx.compose.ui.graphics.RenderEffect>(32, 0.75f, true) {
+    private val effectCache = object : LinkedHashMap<EffectKey, androidx.compose.ui.graphics.RenderEffect>(48, 0.75f, true) {
         override fun removeEldestEntry(
             eldest: MutableMap.MutableEntry<EffectKey, androidx.compose.ui.graphics.RenderEffect>?
-        ): Boolean = size > 40
+        ): Boolean = size > 48
     }
-
-    @Volatile
-    private var compiledRefractionShader: RuntimeShader? = null
 
     fun buildComposeRenderEffect(
         blurPx: Float,
@@ -1334,33 +1340,42 @@ private object LiquidGlassShaderSupport {
         heightPx: Float,
         radiusPx: Float,
         enableRefraction: Boolean,
-        refractionStrength: Float = 0.80f,
+        refractionStrength: Float = 0.78f,
         reflectionIntensity: Float = 0.82f,
         lightingIntensity: Float = 0.82f,
         specularShift: Float = 0.40f
     ): androidx.compose.ui.graphics.RenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         val wantBlur = blurPx >= 0.75f
+        val safeRefr = refractionStrength.coerceIn(0f, 1.35f)
+        val safeRefl = reflectionIntensity.coerceIn(0f, 1.3f)
+        val safeLight = lightingIntensity.coerceIn(0f, 1.3f)
+
         val refractionPx = if (enableRefraction &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            refractionStrength > 0.02f &&
+            safeRefr > 0.01f &&
             widthPx > 4f && heightPx > 4f
         ) {
-            // Calibrated real pixel displacement scaled softly with geometry & independent refraction slider
-            val baseSpan = (minOf(widthPx, heightPx) * 0.075f).coerceIn(10f, 24f)
-            (baseSpan * refractionStrength.coerceIn(0f, 1.25f)).coerceIn(2f, 26f)
+            // Calibrated real convex-lens pixel displacement visibly curving edges like curved glass
+            val baseSpan = (minOf(widthPx, heightPx) * 0.145f).coerceIn(14f, 34f)
+            (baseSpan * safeRefr).coerceIn(1.5f, 40f)
         } else 0f
-        val useRefraction = refractionPx > 0.5f
-        if (!wantBlur && !useRefraction) return null
+
+        val useOpticalShader = enableRefraction &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            widthPx > 4f && heightPx > 4f &&
+            (refractionPx > 0.5f || safeRefl > 0.02f || safeLight > 0.02f)
+
+        if (!wantBlur && !useOpticalShader) return null
 
         val qBlur = if (wantBlur) blurPx.toInt().coerceAtLeast(1) else 0
-        val qW = if (useRefraction) ((widthPx.toInt() + 2) / 4) * 4 else 0
-        val qH = if (useRefraction) ((heightPx.toInt() + 2) / 4) * 4 else 0
-        val qR = if (useRefraction) radiusPx.toInt().coerceAtLeast(1) else 0
-        val qRefr = if (useRefraction) (refractionPx * 2f).toInt() else 0
-        val qRefl = if (useRefraction) (reflectionIntensity.coerceIn(0f, 1.2f) * 20f).toInt() else 0
-        val qLight = if (useRefraction) (lightingIntensity.coerceIn(0f, 1.2f) * 20f).toInt() else 0
-        val qShift = if (useRefraction) (specularShift * 100f).toInt() else 0
+        val qW = if (useOpticalShader) ((widthPx.toInt() + 2) / 4) * 4 else 0
+        val qH = if (useOpticalShader) ((heightPx.toInt() + 2) / 4) * 4 else 0
+        val qR = if (useOpticalShader) radiusPx.toInt().coerceAtLeast(1) else 0
+        val qRefr = if (useOpticalShader) (refractionPx * 2f).toInt() else 0
+        val qRefl = if (useOpticalShader) (safeRefl * 20f).toInt() else 0
+        val qLight = if (useOpticalShader) (safeLight * 20f).toInt() else 0
+        val qShift = if (useOpticalShader) (specularShift * 100f).toInt() else 0
 
         val key = EffectKey(qBlur, qW, qH, qR, qRefr, qRefl, qLight, qShift)
         return synchronized(effectCache) {
@@ -1373,24 +1388,24 @@ private object LiquidGlassShaderSupport {
                         AndroidShader.TileMode.MIRROR
                     )
                 } else null
-                if (useRefraction) {
-                    val shader = compiledRefractionShader ?: RuntimeShader(REFRACTION_AGSL).also {
-                        compiledRefractionShader = it
+                if (useOpticalShader) {
+                    // Isolated RuntimeShader instance per cache entry eliminates shared mutable uniform state
+                    val shader = RuntimeShader(REFRACTION_AGSL).apply {
+                        setFloatUniform("uSize", qW.toFloat().coerceAtLeast(4f), qH.toFloat().coerceAtLeast(4f))
+                        setFloatUniform("uRadius", qR.toFloat().coerceAtLeast(1f))
+                        setFloatUniform("uRefraction", refractionPx)
+                        setFloatUniform("uReflection", safeRefl)
+                        setFloatUniform("uLighting", safeLight)
+                        setFloatUniform("uSpecularShift", specularShift)
+                        // Subtle Aureo warm gold-silver tint (#F5D38A)
+                        setFloatUniform("uWarmTint", 0.96f, 0.83f, 0.54f)
                     }
-                    shader.setFloatUniform("uSize", qW.toFloat().coerceAtLeast(4f), qH.toFloat().coerceAtLeast(4f))
-                    shader.setFloatUniform("uRadius", qR.toFloat().coerceAtLeast(1f))
-                    shader.setFloatUniform("uRefraction", refractionPx)
-                    shader.setFloatUniform("uReflection", reflectionIntensity.coerceIn(0f, 1.2f))
-                    shader.setFloatUniform("uLighting", lightingIntensity.coerceIn(0f, 1.2f))
-                    shader.setFloatUniform("uSpecularShift", specularShift)
-                    // Subtle Aureo warm gold-silver tint (#F5D38A)
-                    shader.setFloatUniform("uWarmTint", 0.96f, 0.83f, 0.54f)
                     val refractEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
                     if (blurEffect != null) {
-                        // Blur gently softens content first (inner), then convex meniscus lens bends edges cleanly (outer)
+                        // Gentle blur inner -> sharp meniscus lens outer so curved edge refraction stays crisp
                         AndroidRenderEffect.createChainEffect(refractEffect, blurEffect).asComposeRenderEffect()
                     } else {
-                        // Pure optical refraction independent of blur
+                        // Pure crisp optical refraction with zero blur when user sets blur = 0%
                         refractEffect.asComposeRenderEffect()
                     }
                 } else {
@@ -1436,24 +1451,24 @@ fun LiquidGlassCard(
 
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val blurDp = remember(tier, effects.effectiveBlurLevel, strong, opticalProfile.blurScale) {
-        val base = if (strong && tier == LumaGlassTier.CARD) tier.baseBlurDp + 4f else tier.baseBlurDp
-        (base * effects.effectiveBlurLevel * opticalProfile.blurScale).coerceAtLeast(0f)
+        val base = if (strong && tier == LumaGlassTier.CARD) tier.baseBlurDp + 2f else tier.baseBlurDp
+        // Slightly lighter blur on optical lenses keeps underlying artwork edges recognizable so refraction pops
+        val lensClarityScale = if (tier == LumaGlassTier.DOCK || tier == LumaGlassTier.MODAL) 0.42f else 0.72f
+        (base * lensClarityScale * effects.effectiveBlurLevel * opticalProfile.blurScale).coerceAtLeast(0f)
     }
-    // Independent refraction gating: enabled in FULL and BALANCED even if user sets blur to 0!
-    val modeRefractionGain = when (glassMode) {
-        LiquidGlassMode.FULL -> 1.0f
-        LiquidGlassMode.BALANCED -> 0.72f
-        LiquidGlassMode.LIGHT, LiquidGlassMode.OFF -> 0f
-    }
-    val effectiveRefraction = (opticalProfile.refractionStrength * modeRefractionGain).coerceIn(0f, 1.2f)
-    val canRealRefract = enableBackdropBlur &&
+    // Independent refraction, reflection, and lighting driven by user Settings (0f disables each independently)
+    val effectiveRefraction = (opticalProfile.refractionStrength * effects.effectiveRefractionLevel).coerceIn(0f, 1.35f)
+    val effectiveReflection = (opticalProfile.reflectionIntensity * effects.effectiveReflectionLevel).coerceIn(0f, 1.3f)
+    val effectiveLighting = (opticalProfile.lightingIntensity * effects.effectiveLightingLevel).coerceIn(0f, 1.3f)
+    val canRealOpticalShader = enableBackdropBlur &&
         backdropLayer != null &&
-        effectiveRefraction > 0.04f &&
+        !isOff && !isLight &&
+        (effectiveRefraction > 0.02f || effectiveReflection > 0.02f || effectiveLighting > 0.02f) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val canRealBlur = enableBackdropBlur &&
         backdropLayer != null &&
         !isOff && !isLight &&
-        (blurDp >= 1f || canRealRefract) &&
+        (blurDp >= 0.9f || canRealOpticalShader) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val bounceAccent = ambientTintColor ?: AureoPalette.GoldRich
@@ -1469,44 +1484,43 @@ fun LiquidGlassCard(
         } else {
             // Optical Gold Liquid Glass: crystal-clear translucent center revealing refracted backdrop behind it
             val modeFactor = if (canRealBlur) {
-                if (isFull) 0.44f else 0.58f
+                if (isFull) 0.42f else 0.56f
             } else {
                 if (isLight) 0.78f else 0.88f
             }
             val glassFactor = modeFactor * opticalProfile.surfaceOpacity.coerceIn(0.25f, 1.2f)
-            val topAlphaBoost = if (strong) 0.045f else tier.frostAlphaBoost * 0.55f
+            val topAlphaBoost = if (strong) 0.04f else tier.frostAlphaBoost * 0.50f
             val baseAlpha = (palette.glassSurface.alpha * glassFactor + topAlphaBoost)
-                .coerceIn(if (palette.isDark) 0.07f else 0.24f, if (palette.isDark) 0.62f else 0.84f)
-            val midAlpha = (baseAlpha * 0.70f)
-                .coerceIn(if (palette.isDark) 0.04f else 0.18f, if (palette.isDark) 0.52f else 0.76f)
-            val bottomAlpha = (baseAlpha * 0.88f)
-                .coerceIn(if (palette.isDark) 0.06f else 0.20f, if (palette.isDark) 0.58f else 0.80f)
+                .coerceIn(if (palette.isDark) 0.06f else 0.24f, if (palette.isDark) 0.60f else 0.84f)
+            val midAlpha = (baseAlpha * 0.66f)
+                .coerceIn(if (palette.isDark) 0.04f else 0.18f, if (palette.isDark) 0.50f else 0.76f)
+            val bottomAlpha = (baseAlpha * 0.86f)
+                .coerceIn(if (palette.isDark) 0.05f else 0.20f, if (palette.isDark) 0.56f else 0.80f)
             val topTint = lerp(
                 if (strong) palette.glassSurfaceStrong else palette.glassSurface,
                 Color.White,
                 if (isFull) 0.06f else 0.03f
             ).copy(alpha = baseAlpha)
             val midTint = palette.glassSurface.copy(alpha = midAlpha)
-            val bottomTint = lerp(palette.glassSurface, bounceAccent, if (isFull) 0.10f else 0.05f)
+            val bottomTint = lerp(palette.glassSurface, bounceAccent, if (isFull) 0.09f else 0.05f)
                 .copy(alpha = bottomAlpha)
             Brush.verticalGradient(colors = listOf(topTint, midTint, bottomTint))
         }
     }
 
-    val specularBrush = remember(palette, effects.effectiveLighting, glassMode, bounceAccent, opticalProfile.reflectionIntensity) {
-        val refl = opticalProfile.reflectionIntensity.coerceIn(0f, 1.2f)
-        if (!isOff && effects.effectiveLighting && refl > 0.02f) {
-            val topWhiteAlpha = when {
-                isFull && palette.isDark -> 0.20f * refl
-                isFull && !palette.isDark -> 0.48f * refl
-                palette.isDark -> 0.12f * refl
-                else -> 0.30f * refl
-            }
-            val bottomBounceAlpha = when {
-                isFull && palette.isDark -> 0.11f * refl
-                isFull && !palette.isDark -> 0.18f * refl
-                else -> 0.05f * refl
-            }
+    val specularBrush = remember(palette, effects.effectiveLighting, glassMode, bounceAccent, effectiveReflection) {
+        if (!isOff && effects.effectiveLighting && effectiveReflection > 0.02f) {
+            val topWhiteAlpha = (when {
+                isFull && palette.isDark -> 0.20f
+                isFull && !palette.isDark -> 0.48f
+                palette.isDark -> 0.12f
+                else -> 0.30f
+            } * effectiveReflection).coerceIn(0f, 0.65f)
+            val bottomBounceAlpha = (when {
+                isFull && palette.isDark -> 0.11f
+                isFull && !palette.isDark -> 0.18f
+                else -> 0.05f
+            } * effectiveReflection).coerceIn(0f, 0.32f)
             Brush.linearGradient(
                 colors = listOf(
                     Color.White.copy(alpha = topWhiteAlpha),
@@ -1521,8 +1535,8 @@ fun LiquidGlassCard(
         }
     }
 
-    // Aureo optical silver-gold hairline rim (clean transparent center, zero cyan/greenish tint)
-    val borderStroke = remember(palette, effects.effectiveLighting, borderColors, glassMode, bounceAccent, opticalProfile.lightingIntensity) {
+    // Aureo optical silver-gold hairline rim driven by independent lighting level
+    val borderStroke = remember(palette, effects.effectiveLighting, borderColors, glassMode, bounceAccent, effectiveLighting) {
         if (borderColors != null && borderColors.size >= 2) {
             BorderStroke(
                 width = if (isFull) 1.35.dp else 1.15.dp,
@@ -1534,24 +1548,24 @@ fun LiquidGlassCard(
                 color = palette.glassSubtleBorder.copy(alpha = 0.50f)
             )
         } else {
-            val light = opticalProfile.lightingIntensity.coerceIn(0.2f, 1.2f)
+            val light = effectiveLighting.coerceIn(0f, 1.3f)
             val topRimAlpha = (if (effects.effectiveLighting) {
-                if (isFull) (if (palette.isDark) 0.50f else 0.85f) else (if (palette.isDark) 0.34f else 0.68f)
-            } else 0.22f) * light
-            val goldHint = AureoPalette.GoldLight.copy(alpha = ((if (isFull) 0.38f else 0.24f) * light).coerceIn(0f, 0.56f))
-            val midFadeAlpha = if (palette.isDark) 0.06f else 0.14f
+                if (isFull) (if (palette.isDark) 0.52f else 0.85f) else (if (palette.isDark) 0.34f else 0.68f)
+            } else 0.18f) * light.coerceAtLeast(0.16f)
+            val goldHint = AureoPalette.GoldLight.copy(alpha = ((if (isFull) 0.40f else 0.24f) * light).coerceIn(0f, 0.62f))
+            val midFadeAlpha = (if (palette.isDark) 0.06f else 0.14f) * light.coerceAtLeast(0.35f)
             val bottomRimAlpha = (if (effects.effectiveLighting) {
-                if (isFull) (if (palette.isDark) 0.30f else 0.42f) else (if (palette.isDark) 0.18f else 0.28f)
+                if (isFull) (if (palette.isDark) 0.32f else 0.42f) else (if (palette.isDark) 0.18f else 0.28f)
             } else 0.08f) * light
             BorderStroke(
                 width = if (isFull) 1.05.dp else 0.85.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = topRimAlpha.coerceIn(0f, 0.90f)),
+                        Color.White.copy(alpha = topRimAlpha.coerceIn(0f, 0.92f)),
                         goldHint,
-                        palette.glassSubtleBorder.copy(alpha = midFadeAlpha),
-                        bounceAccent.copy(alpha = bottomRimAlpha.coerceIn(0f, 0.52f)),
-                        AureoPalette.GoldLight.copy(alpha = (bottomRimAlpha * 0.75f).coerceIn(0f, 0.40f))
+                        palette.glassSubtleBorder.copy(alpha = midFadeAlpha.coerceIn(0f, 0.30f)),
+                        bounceAccent.copy(alpha = bottomRimAlpha.coerceIn(0f, 0.56f)),
+                        AureoPalette.GoldLight.copy(alpha = (bottomRimAlpha * 0.78f).coerceIn(0f, 0.44f))
                     )
                 )
             )
@@ -1593,20 +1607,18 @@ fun LiquidGlassCard(
     val blurPx = with(density) { blurDp.dp.toPx() }
     val radiusPx = with(density) { cornerRadius.toPx() }
     val qBlurPx = blurPx.toInt().toFloat()
-    val qWidthPx = if (canRealRefract) (((boxWidthPx.toInt() + 2) / 4) * 4).toFloat() else 0f
-    val qHeightPx = if (canRealRefract) (((boxHeightPx.toInt() + 2) / 4) * 4).toFloat() else 0f
-    val reflForShader = if (effects.effectiveLighting) opticalProfile.reflectionIntensity else 0f
-    val lightForShader = if (effects.effectiveLighting) opticalProfile.lightingIntensity else 0f
+    val qWidthPx = if (canRealOpticalShader) (((boxWidthPx.toInt() + 2) / 4) * 4).toFloat() else 0f
+    val qHeightPx = if (canRealOpticalShader) (((boxHeightPx.toInt() + 2) / 4) * 4).toFloat() else 0f
     val glassRenderEffect = remember(
         canRealBlur,
-        canRealRefract,
+        canRealOpticalShader,
         qBlurPx,
         qWidthPx,
         qHeightPx,
         radiusPx.toInt(),
         effectiveRefraction,
-        reflForShader,
-        lightForShader
+        effectiveReflection,
+        effectiveLighting
     ) {
         if (!canRealBlur) {
             null
@@ -1616,10 +1628,10 @@ fun LiquidGlassCard(
                 widthPx = qWidthPx,
                 heightPx = qHeightPx,
                 radiusPx = radiusPx,
-                enableRefraction = canRealRefract,
+                enableRefraction = canRealOpticalShader,
                 refractionStrength = effectiveRefraction,
-                reflectionIntensity = reflForShader,
-                lightingIntensity = lightForShader
+                reflectionIntensity = effectiveReflection,
+                lightingIntensity = effectiveLighting
             )
         }
     }
@@ -1643,7 +1655,7 @@ fun LiquidGlassCard(
                         val py = p.y.toInt().toFloat()
                         if (rootPosX != px) rootPosX = px
                         if (rootPosY != py) rootPosY = py
-                        if (canRealRefract) {
+                        if (canRealOpticalShader) {
                             val w = coords.size.width.toFloat()
                             val h = coords.size.height.toFloat()
                             if (abs(boxWidthPx - w) >= 4f) boxWidthPx = w
@@ -2188,20 +2200,20 @@ fun LiquidGlassBottomNav(
     val contentLayer = if (!isOff && !isLight) {
         LocalLumaContentLayer.current ?: LocalLumaBackdropLayer.current
     } else null
-    val dockRefractionStrength = when (glassMode) {
-        LiquidGlassMode.FULL -> 0.88f
-        LiquidGlassMode.BALANCED -> 0.64f
-        LiquidGlassMode.LIGHT, LiquidGlassMode.OFF -> 0f
-    }
-    val canRealRefract = contentLayer != null &&
-        dockRefractionStrength > 0.04f &&
+    val dockRefractionStrength = (1.0f * effects.effectiveRefractionLevel).coerceIn(0f, 1.3f)
+    val dockRefl = (0.90f * effects.effectiveReflectionLevel).coerceIn(0f, 1.3f)
+    val dockLight = (0.92f * effects.effectiveLightingLevel).coerceIn(0f, 1.3f)
+    val canRealOpticalShader = contentLayer != null &&
+        !isOff && !isLight &&
+        (dockRefractionStrength > 0.02f || dockRefl > 0.02f || dockLight > 0.02f) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    // Lighter dock blur keeps underlying cards/text legible while the curved meniscus bends them unmistakably
     val blurDp = remember(effects.effectiveBlurLevel) {
-        (LumaGlassTier.DOCK.baseBlurDp * 0.72f * effects.effectiveBlurLevel).coerceAtLeast(0f)
+        (LumaGlassTier.DOCK.baseBlurDp * 0.34f * effects.effectiveBlurLevel).coerceAtLeast(0f)
     }
     val canRealBlur = contentLayer != null &&
         !isOff && !isLight &&
-        (blurDp >= 1f || canRealRefract) &&
+        (blurDp >= 0.9f || canRealOpticalShader) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     var rootPosX by remember { mutableFloatStateOf(0f) }
@@ -2209,17 +2221,26 @@ fun LiquidGlassBottomNav(
     var barWidthPx by remember { mutableFloatStateOf(0f) }
     var barHeightPx by remember { mutableFloatStateOf(0f) }
     val blurPx = with(density) { blurDp.dp.toPx() }
-    val dockRefl = if (effects.effectiveLighting) 0.82f else 0f
-    val dockLight = if (effects.effectiveLighting) 0.84f else 0f
+    val dockRadiusPx = with(density) { 20.dp.toPx() }
 
-    val dockRenderEffect = remember(canRealBlur, canRealRefract, blurPx, barWidthPx, barHeightPx, dockRefractionStrength, dockRefl, dockLight) {
+    val dockRenderEffect = remember(
+        canRealBlur,
+        canRealOpticalShader,
+        blurPx,
+        barWidthPx,
+        barHeightPx,
+        dockRadiusPx,
+        dockRefractionStrength,
+        dockRefl,
+        dockLight
+    ) {
         if (!canRealBlur) null
         else LiquidGlassShaderSupport.buildComposeRenderEffect(
             blurPx = blurPx,
             widthPx = barWidthPx,
             heightPx = barHeightPx,
-            radiusPx = 22f,
-            enableRefraction = canRealRefract,
+            radiusPx = dockRadiusPx,
+            enableRefraction = canRealOpticalShader,
             refractionStrength = dockRefractionStrength,
             reflectionIntensity = dockRefl,
             lightingIntensity = dockLight
